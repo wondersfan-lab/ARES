@@ -31,7 +31,7 @@
             <!-- Mensaje de error oculto -->
             <Label fx:id="lblError" wrapText="true" text="Usuario o contraseña incorrectos." style="-fx-text-fill: -ares-danger; -fx-font-weight: bold;" visible="false" />
 
-            <Button maxWidth="Infinity" defaultButton="true" styleClass="btn-primary" text="Iniciar Sesión" onAction="#iniciarSesion" />
+            <Button fx:id="btnIngresar" maxWidth="Infinity" defaultButton="true" styleClass="btn-primary" text="Iniciar Sesión" onAction="#iniciarSesion" />
         </VBox>
 
         <HBox alignment="CENTER">
