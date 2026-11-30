@@ -1,5 +1,6 @@
 package com.uniajc.controlador;
 
+import com.uniajc.config.ConexionPostgresDatabase;
 import com.uniajc.dao.OperacionDAO;
 import com.uniajc.dao.PaqueteDAO;
 import com.uniajc.dao.TarifaDAO;
@@ -10,10 +11,16 @@ import com.uniajc.modelo.Paquete;
 import com.uniajc.modelo.Tarifa;
 import com.uniajc.modelo.Transportadora;
 import com.uniajc.modelo.Usuario;
+import com.uniajc.servicios.CalculadoraTarifaService;
+import com.uniajc.servicios.CalculadoraTarifaService.ResultadoCalculoTarifa;
 import com.uniajc.servicios.ExportadorExcel;
+import com.uniajc.servicios.ExportadorExcel.ResultadoExportacion;
+import com.uniajc.servicios.ParserPeso;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -23,20 +30,38 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
-import java.io.File;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class PrincipalController {
 
+    // Executor de hilos daemon para ejecutar consultas en paralelo sin bloquear el hilo de JavaFX
+    private static final ExecutorService DB_EXECUTOR = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "ares-bg-worker");
+        t.setDaemon(true);
+        return t;
+    });
+
+    // Control de concurrencia para que dos exportaciones a Excel no se solapen
+    private final AtomicBoolean sincronizandoExcel = new AtomicBoolean(false);
+    private final AtomicBoolean pendienteReintentoExcel = new AtomicBoolean(false);
+    private final AtomicInteger tareasActivas = new AtomicInteger(0);
+
     // --- VARIABLES DE VENTANA (Arrastre) ---
     @FXML private HBox barraTitulo;
+    @FXML private Label lblEstadoCarga;
     private double xOffset = 0;
     private double yOffset = 0;
 
@@ -64,6 +89,11 @@ public class PrincipalController {
     @FXML private Button btnNavTarifas;
     @FXML private Button btnNavUsuarios;
 
+    // Botones de actualización de Excel
+    @FXML private Button btnExcelPrincipal;
+    @FXML private Button btnExcelEnvios;
+    @FXML private Button btnExcelRecepcion;
+
     // --- 1. PANEL PRINCIPAL ---
     @FXML private Label lblTotalEnviosHoy;
     @FXML private Label lblTotalPaquetes;
@@ -78,7 +108,7 @@ public class PrincipalController {
     @FXML private TableColumn<Operacion, String> colEstado;
     @FXML private TableColumn<Operacion, BigDecimal> colCostoTotal;
 
-    // --- 2. GESTIÓN DE ENVÍOS (ComboBox<String> para mostrar nombres limpios) ---
+    // --- 2. GESTIÓN DE ENVÍOS ---
     @FXML private ComboBox<String> cmbEnvioTransportadora;
     @FXML private TextField txtEnvioGuia;
     @FXML private TextField txtEnvioRemitente;
@@ -86,6 +116,13 @@ public class PrincipalController {
     @FXML private TextField txtEnvioPeso;
     @FXML private TextField txtEnvioCosto;
     @FXML private TextField txtEnvioObservaciones;
+    @FXML private TextField txtEnvioLargo;
+    @FXML private TextField txtEnvioAncho;
+    @FXML private TextField txtEnvioAlto;
+    @FXML private Label lblErrorPesoEnvio;
+    @FXML private Label lblResumenTarifaEnvio;
+    @FXML private Button btnCalcularTarifaEnvio;
+    @FXML private Button btnGuardarEnvio;
     @FXML private TableView<Operacion> tblEnvios;
     @FXML private TableColumn<Operacion, Integer> colEnvId;
     @FXML private TableColumn<Operacion, String> colEnvGuia;
@@ -162,12 +199,19 @@ public class PrincipalController {
     @FXML private TableColumn<Usuario, String> colUsuRol;
     @FXML private TableColumn<Usuario, Boolean> colUsuActivo;
 
-    // --- OBJETOS DAO ---
+    // --- OBJETOS DAO Y SERVICIOS ---
     private final OperacionDAO operacionDAO = new OperacionDAO();
     private final PaqueteDAO paqueteDAO = new PaqueteDAO();
     private final TransportadoraDAO transportadoraDAO = new TransportadoraDAO();
     private final TarifaDAO tarifaDAO = new TarifaDAO();
     private final UsuarioDAO usuarioDAO = new UsuarioDAO();
+    private final CalculadoraTarifaService calculadoraTarifaService = new CalculadoraTarifaService();
+
+    // Caché en memoria de tarifas por transportadora para no consultar la BD en cada pulsación
+    private final Map<Integer, List<Tarifa>> cacheTarifasPorTransportadora = new ConcurrentHashMap<>();
+    private PauseTransition debounceCalculoEnvio;
+    private ResultadoCalculoTarifa ultimoCalculoValido = null;
+    private boolean ignorarEventosPeso = false;
 
     // --- LISTAS OBSERVABLES ---
     private final ObservableList<Operacion> listaOperaciones = FXCollections.observableArrayList();
@@ -191,8 +235,31 @@ public class PrincipalController {
         configurarArrastreVentana();
         configurarPermisosRol();
         configurarCombosFijos();
+        configurarFormularioEnvio();
         configurarColumnasTablas();
         cargarDatosDesdeDAO();
+    }
+
+    public static void cerrarExecutor() {
+        DB_EXECUTOR.shutdownNow();
+    }
+
+    private void iniciarIndicadorCarga() {
+        if (tareasActivas.incrementAndGet() > 0 && lblEstadoCarga != null) {
+            Platform.runLater(() -> lblEstadoCarga.setText("⏳ Cargando..."));
+        }
+    }
+
+    private void finalizarIndicadorCarga(String textoOpcional) {
+        int restantes = tareasActivas.decrementAndGet();
+        if (restantes <= 0) {
+            tareasActivas.set(0);
+            if (lblEstadoCarga != null) {
+                String msg = (textoOpcional != null && !textoOpcional.isBlank())
+                        ? textoOpcional : "● Conectado a Neon";
+                Platform.runLater(() -> lblEstadoCarga.setText(msg));
+            }
+        }
     }
 
     private void configurarPermisosRol() {
@@ -312,19 +379,30 @@ public class PrincipalController {
         tblUsuarios.setItems(listaUsuarios);
     }
 
-    // --- CARGA OPTIMIZADA POR MÓDULO (RÁPIDA Y LIMPIA) ---
+    // =========================================================================
+    // CARGA EN SEGUNDO PLANO EN PARALELO CON TASK Y EXECUTOR (A3)
+    // =========================================================================
+
     @FXML
     public void cargarDatosDesdeDAO() {
-        cargarTransportadoras();
-        cargarTarifas();
-        cargarUsuarios();
-        cargarPaquetes();
-        cargarOperaciones();
+        cargarTransportadorasAsync(false);
+        cargarOperacionesAsync(false);
+        cargarPaquetesAsync();
+        cargarTarifasAsync();
+        cargarUsuariosAsync();
     }
 
-    private void cargarTransportadoras() {
-        try {
-            List<Transportadora> transportadorasBD = transportadoraDAO.listarTodos();
+    private void cargarTransportadorasAsync(boolean sincronizarExcelDespues) {
+        iniciarIndicadorCarga();
+        long t0 = System.nanoTime();
+        Task<List<Transportadora>> task = new Task<>() {
+            @Override
+            protected List<Transportadora> call() {
+                return transportadoraDAO.listarTodos();
+            }
+        };
+        task.setOnSucceeded(e -> {
+            List<Transportadora> transportadorasBD = task.getValue();
             listaTransportadoras.setAll(transportadorasBD);
 
             cmbEnvioTransportadora.getItems().clear();
@@ -345,14 +423,30 @@ public class PrincipalController {
                 }
             }
             lblTotalTransportadoras.setText(transportadorasBD.size() + " Activas");
-        } catch (Exception e) {
-            System.out.println("Error cargando transportadoras: " + e.getMessage());
-        }
+            if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
+                System.out.printf("[PERF] transportadoraDAO.listarTodos() completado en %.2f ms%n",
+                        (System.nanoTime() - t0) / 1_000_000.0);
+            }
+            finalizarIndicadorCarga(null);
+            if (sincronizarExcelDespues) {
+                sincronizarExcelEnSegundoPlano(false);
+            }
+        });
+        task.setOnFailed(e -> finalizarIndicadorCarga(null));
+        DB_EXECUTOR.submit(task);
     }
 
-    private void cargarOperaciones() {
-        try {
-            List<Operacion> operacionesBD = operacionDAO.listarTodos();
+    private void cargarOperacionesAsync(boolean sincronizarExcelDespues) {
+        iniciarIndicadorCarga();
+        long t0 = System.nanoTime();
+        Task<List<Operacion>> task = new Task<>() {
+            @Override
+            protected List<Operacion> call() {
+                return operacionDAO.listarTodos();
+            }
+        };
+        task.setOnSucceeded(e -> {
+            List<Operacion> operacionesBD = task.getValue();
             listaOperaciones.setAll(operacionesBD);
 
             listaEnvios.clear();
@@ -361,7 +455,6 @@ public class PrincipalController {
             double ingresos = 0;
 
             for (Operacion op : operacionesBD) {
-                // Texto limpio para el desplegable de Paquetes y Guías
                 cmbPaqueteOperacion.getItems().add(formatearOperacionParaCombo(op));
 
                 if (Operacion.ENVIO.equals(op.getTipo())) {
@@ -377,73 +470,186 @@ public class PrincipalController {
             lblTotalEnviosHoy.setText(String.valueOf(operacionesBD.size()));
             lblBadgeEnvios.setText(String.valueOf(listaEnvios.size()));
 
-            NumberFormat formatoMoneda = NumberFormat.getCurrencyInstance(Locale.of("es", "CO"));
-            formatoMoneda.setMaximumFractionDigits(0);
-            lblIngresosTotales.setText(formatoMoneda.format(ingresos));
+            lblIngresosTotales.setText(CalculadoraTarifaService.formatearDinero(BigDecimal.valueOf(ingresos)));
+            actualizarEstadoBotonGuardarEnvio();
 
-            // Sincronización automática en tiempo real con Registros_ARES.xlsx
-            actualizarExcelEnSegundoPlano();
-        } catch (Exception e) {
-            System.out.println("Error cargando operaciones: " + e.getMessage());
-        }
-    }
+            if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
+                System.out.printf("[PERF] operacionDAO.listarTodos() completado en %.2f ms%n",
+                        (System.nanoTime() - t0) / 1_000_000.0);
+            }
+            finalizarIndicadorCarga(null);
 
-    private void actualizarExcelEnSegundoPlano() {
-        List<Operacion> copiaOperaciones = new ArrayList<>(listaOperaciones);
-        Thread hiloExcel = new Thread(() -> {
-            try {
-                ExportadorExcel.exportarOperaciones(copiaOperaciones);
-            } catch (IOException e) {
-                Platform.runLater(() -> mostrarMensaje(
-                        "Archivo Excel Abierto",
-                        "La operación se guardó en PostgreSQL, pero no se pudo actualizar Registros_ARES.xlsx porque está abierto en Excel.\n\nPor favor cierre el archivo Excel."
-                ));
+            if (sincronizarExcelDespues) {
+                sincronizarExcelEnSegundoPlano(false);
             }
         });
-        hiloExcel.setDaemon(true);
-        hiloExcel.start();
+        task.setOnFailed(e -> finalizarIndicadorCarga(null));
+        DB_EXECUTOR.submit(task);
     }
+
+    private void cargarPaquetesAsync() {
+        iniciarIndicadorCarga();
+        long t0 = System.nanoTime();
+        Task<List<Paquete>> task = new Task<>() {
+            @Override
+            protected List<Paquete> call() {
+                return paqueteDAO.listarTodos();
+            }
+        };
+        task.setOnSucceeded(e -> {
+            List<Paquete> paquetesBD = task.getValue();
+            listaPaquetes.setAll(paquetesBD);
+            lblTotalPaquetes.setText(String.valueOf(paquetesBD.size()));
+            if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
+                System.out.printf("[PERF] paqueteDAO.listarTodos() completado en %.2f ms%n",
+                        (System.nanoTime() - t0) / 1_000_000.0);
+            }
+            finalizarIndicadorCarga(null);
+        });
+        task.setOnFailed(e -> finalizarIndicadorCarga(null));
+        DB_EXECUTOR.submit(task);
+    }
+
+    private void cargarTarifasAsync() {
+        iniciarIndicadorCarga();
+        long t0 = System.nanoTime();
+        Task<List<Tarifa>> task = new Task<>() {
+            @Override
+            protected List<Tarifa> call() {
+                return tarifaDAO.listarTodos();
+            }
+        };
+        task.setOnSucceeded(e -> {
+            cacheTarifasPorTransportadora.clear();
+            listaTarifas.setAll(task.getValue());
+            if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
+                System.out.printf("[PERF] tarifaDAO.listarTodos() completado en %.2f ms%n",
+                        (System.nanoTime() - t0) / 1_000_000.0);
+            }
+            finalizarIndicadorCarga(null);
+            recalcularTarifaAutomatica(false);
+        });
+        task.setOnFailed(e -> finalizarIndicadorCarga(null));
+        DB_EXECUTOR.submit(task);
+    }
+
+    private void cargarUsuariosAsync() {
+        iniciarIndicadorCarga();
+        long t0 = System.nanoTime();
+        Task<List<Usuario>> task = new Task<>() {
+            @Override
+            protected List<Usuario> call() {
+                return usuarioDAO.listarTodos();
+            }
+        };
+        task.setOnSucceeded(e -> {
+            listaUsuarios.setAll(task.getValue());
+            if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
+                System.out.printf("[PERF] usuarioDAO.listarTodos() completado en %.2f ms%n",
+                        (System.nanoTime() - t0) / 1_000_000.0);
+            }
+            finalizarIndicadorCarga(null);
+        });
+        task.setOnFailed(e -> finalizarIndicadorCarga(null));
+        DB_EXECUTOR.submit(task);
+    }
+
+    // =========================================================================
+    // SINCRONIZACIÓN Y EXPORTACIÓN A EXCEL EN SEGUNDO PLANO (TAREA B5)
+    // =========================================================================
 
     @FXML
     private void exportarExcelManual() {
-        try {
-            File archivo = ExportadorExcel.exportarOperaciones(listaOperaciones);
-            mostrarMensaje(
-                    "Exportación a Excel Exitosa",
-                    "El archivo se guardó y actualizó correctamente en:\n" + archivo.getAbsolutePath()
-            );
-        } catch (IOException e) {
-            mostrarMensaje(
-                    "Archivo Excel Abierto",
-                    "No se pudo guardar Registros_ARES.xlsx porque lo tiene abierto en Microsoft Excel.\n\nPor favor cierre el archivo e intente nuevamente."
-            );
+        sincronizarExcelEnSegundoPlano(true);
+    }
+
+    private void sincronizarExcelEnSegundoPlano(boolean manual) {
+        if (!sincronizandoExcel.compareAndSet(false, true)) {
+            // Si ya hay una sincronización en curso, encolamos una pasada automática sin solapar
+            pendienteReintentoExcel.set(true);
+            return;
+        }
+
+        actualizarEstadoBotonesExcel(true);
+        iniciarIndicadorCarga();
+
+        Task<ResultadoExportacion> excelTask = new Task<>() {
+            @Override
+            protected ResultadoExportacion call() throws Exception {
+                ResultadoExportacion res;
+                do {
+                    pendienteReintentoExcel.set(false);
+                    res = ExportadorExcel.exportarDesdeBaseDeDatos();
+                } while (pendienteReintentoExcel.get());
+                return res;
+            }
+        };
+
+        excelTask.setOnSucceeded(e -> {
+            sincronizandoExcel.set(false);
+            actualizarEstadoBotonesExcel(false);
+            ResultadoExportacion res = excelTask.getValue();
+            String msgBarra = "✓ Excel: " + res.getTotalHojasTransportadora() + " hojas (" + res.getTotalRegistros() + " registros)";
+            finalizarIndicadorCarga(msgBarra);
+
+            if (manual) {
+                mostrarMensaje(
+                        "Excel Actualizado",
+                        "Se generaron " + res.getTotalHojasTransportadora() + " hojas de transportadoras (+ hoja Resumen) con "
+                        + res.getTotalRegistros() + " registros en:\n" + res.getArchivo().getAbsolutePath()
+                );
+            }
+        });
+
+        excelTask.setOnFailed(e -> {
+            sincronizandoExcel.set(false);
+            actualizarEstadoBotonesExcel(false);
+            finalizarIndicadorCarga("⚠ Error al actualizar Excel");
+            Throwable ex = excelTask.getException();
+            String msg = (ex != null && ex.getMessage() != null)
+                    ? ex.getMessage()
+                    : "Cierra el archivo de Excel e inténtalo de nuevo";
+            mostrarMensaje("Archivo Excel en uso", msg);
+        });
+
+        DB_EXECUTOR.submit(excelTask);
+    }
+
+    private void actualizarEstadoBotonesExcel(boolean actualizando) {
+        Button[] botonesExcel = {btnExcelPrincipal, btnExcelEnvios, btnExcelRecepcion};
+        for (Button b : botonesExcel) {
+            if (b != null) {
+                b.setDisable(actualizando);
+                b.setText(actualizando ? " Actualizando..." : " Actualizar Excel");
+            }
         }
     }
 
-    private void cargarPaquetes() {
-        try {
-            List<Paquete> paquetesBD = paqueteDAO.listarTodos();
-            listaPaquetes.setAll(paquetesBD);
-            lblTotalPaquetes.setText(String.valueOf(paquetesBD.size()));
-        } catch (Exception e) {
-            System.out.println("Error cargando paquetes: " + e.getMessage());
-        }
-    }
+    // =========================================================================
+    // EJECUTOR GENÉRICO DE TAREAS DE ESCRITURA EN SEGUNDO PLANO (A3)
+    // =========================================================================
 
-    private void cargarTarifas() {
-        try {
-            listaTarifas.setAll(tarifaDAO.listarTodos());
-        } catch (Exception e) {
-            System.out.println("Error cargando tarifas: " + e.getMessage());
-        }
-    }
-
-    private void cargarUsuarios() {
-        try {
-            listaUsuarios.setAll(usuarioDAO.listarTodos());
-        } catch (Exception e) {
-            System.out.println("Error cargando usuarios: " + e.getMessage());
-        }
+    private void ejecutarEscrituraAsync(Runnable accionBD, Runnable alTerminarEnUI, String tituloError) {
+        iniciarIndicadorCarga();
+        Task<Void> task = new Task<>() {
+            @Override
+            protected Void call() {
+                accionBD.run();
+                return null;
+            }
+        };
+        task.setOnSucceeded(e -> {
+            finalizarIndicadorCarga(null);
+            if (alTerminarEnUI != null) {
+                alTerminarEnUI.run();
+            }
+        });
+        task.setOnFailed(e -> {
+            finalizarIndicadorCarga(null);
+            Throwable ex = task.getException();
+            mostrarMensaje(tituloError, ex != null ? ex.getMessage() : "Error en la operación");
+        });
+        DB_EXECUTOR.submit(task);
     }
 
     // --- NAVEGACIÓN MENÚ LATERAL ---
@@ -475,8 +681,11 @@ public class PrincipalController {
         Operacion op = tblOperaciones.getSelectionModel().getSelectedItem();
         if (op != null) {
             op.setEstado(Operacion.ENTREGADO);
-            operacionDAO.actualizar(op);
-            cargarOperaciones();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.actualizar(op),
+                    () -> cargarOperacionesAsync(true),
+                    "Error al actualizar operación"
+            );
         }
     }
 
@@ -485,8 +694,11 @@ public class PrincipalController {
         Operacion op = tblOperaciones.getSelectionModel().getSelectedItem();
         if (op != null) {
             op.setEstado(Operacion.CANCELADO);
-            operacionDAO.actualizar(op);
-            cargarOperaciones();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.actualizar(op),
+                    () -> cargarOperacionesAsync(true),
+                    "Error al cancelar operación"
+            );
         }
     }
 
@@ -494,68 +706,355 @@ public class PrincipalController {
     private void eliminarOperacionPrincipal() {
         Operacion op = tblOperaciones.getSelectionModel().getSelectedItem();
         if (op != null) {
-            operacionDAO.eliminar(op.getId());
-            cargarOperaciones();
-            cargarPaquetes();
+            int id = op.getId();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.eliminar(id),
+                    () -> {
+                        cargarOperacionesAsync(true);
+                        cargarPaquetesAsync();
+                    },
+                    "Error al eliminar operación"
+            );
         }
     }
 
-    // --- 2. ACCIONES DE ENVÍOS ---
+    // --- 2. ACCIONES Y CÁLCULO AUTOMÁTICO DE ENVÍOS ---
+
+    private void configurarFormularioEnvio() {
+        debounceCalculoEnvio = new PauseTransition(Duration.millis(300));
+        debounceCalculoEnvio.setOnFinished(e -> recalcularTarifaAutomatica(false));
+
+        // TextFormatter que restringe dígitos, un separador, máx 2 decimales y unidades (kg / g)
+        txtEnvioPeso.setTextFormatter(new TextFormatter<>(ParserPeso.crearFiltroPeso(this::mostrarErrorPesoEnvio)));
+
+        // Al perder el foco, normalizar el texto ("1.5" -> "1,5", "4 kg" -> "4", "500 g" -> "0,5")
+        txtEnvioPeso.focusedProperty().addListener((obs, oldFocused, newFocused) -> {
+            if (!newFocused) {
+                normalizarCampoPesoAlPerderFoco();
+            }
+        });
+
+        // Al cambiar la transportadora, cargar sus tarifas una sola vez en segundo plano y recalcular
+        cmbEnvioTransportadora.valueProperty().addListener((obs, oldVal, newVal) -> {
+            Transportadora t = buscarTransportadoraPorNombre(newVal);
+            if (t != null) {
+                asegurarTarifasDeTransportadoraAsync(t.getId(), () -> recalcularTarifaAutomatica(false));
+            } else {
+                recalcularTarifaAutomatica(false);
+            }
+        });
+
+        // Debounce de ~300 ms al escribir peso o dimensiones
+        txtEnvioPeso.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (!ignorarEventosPeso) {
+                programarRecalculoConDebounce();
+            }
+        });
+        if (txtEnvioLargo != null) {
+            txtEnvioLargo.textProperty().addListener((obs, o, n) -> programarRecalculoConDebounce());
+            txtEnvioAncho.textProperty().addListener((obs, o, n) -> programarRecalculoConDebounce());
+            txtEnvioAlto.textProperty().addListener((obs, o, n) -> programarRecalculoConDebounce());
+        }
+
+        // Validar habilitación de "Guardar Envío" al editar guía, remitente o destinatario
+        txtEnvioGuia.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardarEnvio());
+        txtEnvioRemitente.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardarEnvio());
+        txtEnvioDestinatario.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardarEnvio());
+
+        reiniciarVistaCalculoEnvio();
+    }
+
+    private void programarRecalculoConDebounce() {
+        ultimoCalculoValido = null;
+        actualizarEstadoBotonGuardarEnvio();
+        debounceCalculoEnvio.playFromStart();
+    }
+
+    private void normalizarCampoPesoAlPerderFoco() {
+        String texto = txtEnvioPeso.getText();
+        if (texto == null || texto.isBlank()) {
+            return;
+        }
+        try {
+            String normalizado = ParserPeso.normalizarTexto(texto);
+            if (!normalizado.equals(texto)) {
+                ignorarEventosPeso = true;
+                txtEnvioPeso.setText(normalizado);
+                ignorarEventosPeso = false;
+            }
+            ocultarErrorPesoEnvio();
+            recalcularTarifaAutomatica(false);
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorPesoEnvio(ex.getMessage());
+            reiniciarVistaCalculoEnvio();
+        }
+    }
+
+    private void asegurarTarifasDeTransportadoraAsync(int idTransportadora, Runnable alTenerTarifas) {
+        if (cacheTarifasPorTransportadora.containsKey(idTransportadora)) {
+            if (alTenerTarifas != null) {
+                alTenerTarifas.run();
+            }
+            return;
+        }
+
+        txtEnvioCosto.setText("Calculando...");
+        iniciarIndicadorCarga();
+        Task<List<Tarifa>> task = new Task<>() {
+            @Override
+            protected List<Tarifa> call() {
+                return tarifaDAO.listarPorTransportadora(idTransportadora);
+            }
+        };
+        task.setOnSucceeded(e -> {
+            finalizarIndicadorCarga(null);
+            cacheTarifasPorTransportadora.put(idTransportadora, task.getValue());
+            if (alTenerTarifas != null) {
+                alTenerTarifas.run();
+            }
+        });
+        task.setOnFailed(e -> {
+            finalizarIndicadorCarga(null);
+            reiniciarVistaCalculoEnvio();
+        });
+        DB_EXECUTOR.submit(task);
+    }
+
     @FXML
     private void calcularTarifaEnvio() {
-        try {
-            Transportadora t = buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue());
-            BigDecimal peso = new BigDecimal(txtEnvioPeso.getText().trim());
-            if (t != null) {
-                Tarifa tarifa = tarifaDAO.buscarTarifaParaPeso(t.getId(), peso);
-                if (tarifa != null) {
-                    txtEnvioCosto.setText(tarifa.getValor().toPlainString());
-                } else {
-                    mostrarMensaje("Sin tarifa", "No hay tarifa configurada para ese peso; digite el costo manualmente.");
-                }
-            } else {
-                mostrarMensaje("Transportadora requerida", "Seleccione primero una transportadora.");
-            }
-        } catch (Exception e) {
-            mostrarMensaje("Peso inválido", "Ingrese un peso numérico válido (ej. 3.5).");
+        if (debounceCalculoEnvio != null) {
+            debounceCalculoEnvio.stop();
         }
+        normalizarCampoPesoAlPerderFoco();
+        recalcularTarifaAutomatica(true);
+    }
+
+    private void recalcularTarifaAutomatica(boolean forzadoPorBoton) {
+        ultimoCalculoValido = null;
+        String textoPeso = txtEnvioPeso.getText();
+
+        if (textoPeso == null || textoPeso.isBlank()) {
+            if (forzadoPorBoton) {
+                mostrarErrorPesoEnvio(ParserPeso.MSG_VACIO);
+            } else {
+                ocultarErrorPesoEnvio();
+            }
+            reiniciarVistaCalculoEnvio();
+            return;
+        }
+
+        BigDecimal pesoReal;
+        try {
+            pesoReal = ParserPeso.parsearKg(textoPeso);
+            ocultarErrorPesoEnvio();
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorPesoEnvio(ex.getMessage());
+            reiniciarVistaCalculoEnvio();
+            return;
+        }
+
+        BigDecimal[] dimensiones;
+        try {
+            dimensiones = leerDimensionesOpcionales();
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorPesoEnvio(ex.getMessage());
+            reiniciarVistaCalculoEnvio();
+            return;
+        }
+
+        Transportadora t = buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue());
+        if (t == null) {
+            reiniciarVistaCalculoEnvio();
+            return;
+        }
+
+        List<Tarifa> tarifas = cacheTarifasPorTransportadora.get(t.getId());
+        if (tarifas == null) {
+            asegurarTarifasDeTransportadoraAsync(t.getId(), () -> recalcularTarifaAutomatica(forzadoPorBoton));
+            return;
+        }
+
+        try {
+            ResultadoCalculoTarifa res = calculadoraTarifaService.calcular(
+                    pesoReal, dimensiones[0], dimensiones[1], dimensiones[2], tarifas);
+            ultimoCalculoValido = res;
+            ocultarErrorPesoEnvio();
+            txtEnvioCosto.setText(CalculadoraTarifaService.formatearDinero(res.getCostoTotal()));
+            if (lblResumenTarifaEnvio != null) {
+                lblResumenTarifaEnvio.setText(CalculadoraTarifaService.formatearResumenDesglose(res));
+            }
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorPesoEnvio(ex.getMessage());
+            reiniciarVistaCalculoEnvio();
+        }
+
+        actualizarEstadoBotonGuardarEnvio();
+    }
+
+    private BigDecimal[] leerDimensionesOpcionales() {
+        String sLargo = txtEnvioLargo != null && txtEnvioLargo.getText() != null ? txtEnvioLargo.getText().trim() : "";
+        String sAncho = txtEnvioAncho != null && txtEnvioAncho.getText() != null ? txtEnvioAncho.getText().trim() : "";
+        String sAlto = txtEnvioAlto != null && txtEnvioAlto.getText() != null ? txtEnvioAlto.getText().trim() : "";
+
+        if (sLargo.isEmpty() && sAncho.isEmpty() && sAlto.isEmpty()) {
+            return new BigDecimal[]{null, null, null};
+        }
+        if (sLargo.isEmpty() || sAncho.isEmpty() || sAlto.isEmpty()) {
+            throw new IllegalArgumentException("Completa largo, ancho y alto en cm o déjalos vacíos");
+        }
+        try {
+            BigDecimal largo = new BigDecimal(sLargo.replace(',', '.'));
+            BigDecimal ancho = new BigDecimal(sAncho.replace(',', '.'));
+            BigDecimal alto = new BigDecimal(sAlto.replace(',', '.'));
+            if (largo.compareTo(BigDecimal.ZERO) <= 0
+                    || ancho.compareTo(BigDecimal.ZERO) <= 0
+                    || alto.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("Las dimensiones deben ser mayores que 0 cm");
+            }
+            return new BigDecimal[]{largo, ancho, alto};
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Dimensiones inválidas: usa números en cm");
+        }
+    }
+
+    private void mostrarErrorPesoEnvio(String mensaje) {
+        if (lblErrorPesoEnvio != null) {
+            lblErrorPesoEnvio.setText(mensaje);
+            lblErrorPesoEnvio.setVisible(true);
+            lblErrorPesoEnvio.setManaged(true);
+        }
+    }
+
+    private void ocultarErrorPesoEnvio() {
+        if (lblErrorPesoEnvio != null) {
+            lblErrorPesoEnvio.setText("");
+            lblErrorPesoEnvio.setVisible(false);
+            lblErrorPesoEnvio.setManaged(false);
+        }
+    }
+
+    private void reiniciarVistaCalculoEnvio() {
+        ultimoCalculoValido = null;
+        if (txtEnvioCosto != null) {
+            txtEnvioCosto.setText("-");
+        }
+        if (lblResumenTarifaEnvio != null) {
+            lblResumenTarifaEnvio.setText("Peso facturable: - | Flete: - | Seguro: - | Total: -");
+        }
+        actualizarEstadoBotonGuardarEnvio();
+    }
+
+    private boolean esGuiaUnicaParaEnvio(int idTransportadora, String guia) {
+        if (guia == null || guia.isBlank()) {
+            return false;
+        }
+        for (Operacion op : listaOperaciones) {
+            if (envioEditando != null && op.getId() == envioEditando.getId()) {
+                continue;
+            }
+            if (op.getIdTransportadora() == idTransportadora
+                    && Operacion.ENVIO.equals(op.getTipo())
+                    && guia.equalsIgnoreCase(op.getGuia())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void actualizarEstadoBotonGuardarEnvio() {
+        if (btnGuardarEnvio == null) {
+            return;
+        }
+        Transportadora t = buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue());
+        String guia = txtEnvioGuia.getText() != null ? txtEnvioGuia.getText().trim() : "";
+        String remitente = txtEnvioRemitente.getText() != null ? txtEnvioRemitente.getText().trim() : "";
+        String destinatario = txtEnvioDestinatario.getText() != null ? txtEnvioDestinatario.getText().trim() : "";
+
+        boolean guiaValida = t != null && !guia.isEmpty() && esGuiaUnicaParaEnvio(t.getId(), guia);
+        boolean valido = t != null
+                && guiaValida
+                && !remitente.isEmpty()
+                && !destinatario.isEmpty()
+                && ultimoCalculoValido != null;
+
+        btnGuardarEnvio.setDisable(!valido);
     }
 
     @FXML
     private void guardarEnvio() {
-        try {
-            Transportadora t = buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue());
-            BigDecimal peso = new BigDecimal(txtEnvioPeso.getText().trim());
-            BigDecimal costo = new BigDecimal(txtEnvioCosto.getText().trim());
+        Transportadora t = buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue());
+        if (t == null) {
+            mostrarErrorPesoEnvio("Seleccione una transportadora");
+            return;
+        }
 
-            if (envioEditando == null) {
+        String guia = txtEnvioGuia.getText() != null ? txtEnvioGuia.getText().trim() : "";
+        String remitente = txtEnvioRemitente.getText() != null ? txtEnvioRemitente.getText().trim() : "";
+        String destinatario = txtEnvioDestinatario.getText() != null ? txtEnvioDestinatario.getText().trim() : "";
+        String obs = txtEnvioObservaciones.getText() != null ? txtEnvioObservaciones.getText().trim() : "";
+
+        if (guia.isEmpty() || !esGuiaUnicaParaEnvio(t.getId(), guia)) {
+            mostrarErrorPesoEnvio("El número de guía es obligatorio y no debe repetirse para esta transportadora");
+            return;
+        }
+        if (remitente.isEmpty() || destinatario.isEmpty()) {
+            mostrarErrorPesoEnvio("Remitente y destinatario son obligatorios");
+            return;
+        }
+
+        // Volver a calcular en la capa de servicios con los datos finales (sin confiar en el campo de texto)
+        BigDecimal pesoReal;
+        BigDecimal[] dimensiones;
+        ResultadoCalculoTarifa resultadoFinal;
+        try {
+            pesoReal = ParserPeso.parsearKg(txtEnvioPeso.getText());
+            dimensiones = leerDimensionesOpcionales();
+            List<Tarifa> tarifas = cacheTarifasPorTransportadora.get(t.getId());
+            resultadoFinal = calculadoraTarifaService.calcular(
+                    pesoReal, dimensiones[0], dimensiones[1], dimensiones[2], tarifas);
+
+            // Normalizar el texto en el campo de peso
+            ignorarEventosPeso = true;
+            txtEnvioPeso.setText(ParserPeso.formatearKg(pesoReal));
+            ignorarEventosPeso = false;
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorPesoEnvio(ex.getMessage());
+            actualizarEstadoBotonGuardarEnvio();
+            return;
+        }
+
+        BigDecimal pesoNormalizado = resultadoFinal.getPesoRealKg();
+        BigDecimal costoCalculado = resultadoFinal.getCostoTotal();
+        int idUsuario = obtenerIdUsuarioActual();
+        Operacion editando = envioEditando;
+
+        ejecutarEscrituraAsync(() -> {
+            if (editando == null) {
                 Operacion op = new Operacion();
                 op.setIdTransportadora(t.getId());
-                op.setIdUsuario(obtenerIdUsuarioActual());
+                op.setIdUsuario(idUsuario);
                 op.setTipo(Operacion.ENVIO);
-                op.setGuia(txtEnvioGuia.getText().trim());
-                op.setRemitente(txtEnvioRemitente.getText().trim());
-                op.setDestinatario(txtEnvioDestinatario.getText().trim());
-                op.setPeso(peso);
-                op.setCosto(costo);
-                op.setObservaciones(txtEnvioObservaciones.getText().trim());
+                op.setGuia(guia);
+                op.setRemitente(remitente);
+                op.setDestinatario(destinatario);
+                op.setPeso(pesoNormalizado);
+                op.setCosto(costoCalculado);
+                op.setObservaciones(obs);
                 operacionDAO.insertar(op);
             } else {
-                envioEditando.setIdTransportadora(t.getId());
-                envioEditando.setGuia(txtEnvioGuia.getText().trim());
-                envioEditando.setRemitente(txtEnvioRemitente.getText().trim());
-                envioEditando.setDestinatario(txtEnvioDestinatario.getText().trim());
-                envioEditando.setPeso(peso);
-                envioEditando.setCosto(costo);
-                envioEditando.setObservaciones(txtEnvioObservaciones.getText().trim());
-                operacionDAO.actualizar(envioEditando);
+                editando.setIdTransportadora(t.getId());
+                editando.setGuia(guia);
+                editando.setRemitente(remitente);
+                editando.setDestinatario(destinatario);
+                editando.setPeso(pesoNormalizado);
+                editando.setCosto(costoCalculado);
+                editando.setObservaciones(obs);
+                operacionDAO.actualizar(editando);
             }
-
+        }, () -> {
             limpiarCamposEnvio();
-            cargarOperaciones();
-        } catch (Exception e) {
-            mostrarMensaje("Error al guardar envío", "Verifique todos los campos: " + e.getMessage());
-        }
+            cargarOperacionesAsync(true);
+        }, "Error al guardar envío");
     }
 
     @FXML
@@ -567,9 +1066,16 @@ public class PrincipalController {
             txtEnvioGuia.setText(op.getGuia());
             txtEnvioRemitente.setText(op.getRemitente());
             txtEnvioDestinatario.setText(op.getDestinatario());
-            txtEnvioPeso.setText(op.getPeso() != null ? op.getPeso().toPlainString() : "");
-            txtEnvioCosto.setText(op.getCosto() != null ? op.getCosto().toPlainString() : "");
+            ignorarEventosPeso = true;
+            txtEnvioPeso.setText(op.getPeso() != null ? ParserPeso.formatearKg(op.getPeso()) : "");
+            ignorarEventosPeso = false;
             txtEnvioObservaciones.setText(op.getObservaciones() != null ? op.getObservaciones() : "");
+            if (txtEnvioLargo != null) {
+                txtEnvioLargo.clear();
+                txtEnvioAncho.clear();
+                txtEnvioAlto.clear();
+            }
+            recalcularTarifaAutomatica(false);
         }
     }
 
@@ -579,9 +1085,17 @@ public class PrincipalController {
         txtEnvioGuia.clear();
         txtEnvioRemitente.clear();
         txtEnvioDestinatario.clear();
+        ignorarEventosPeso = true;
         txtEnvioPeso.clear();
-        txtEnvioCosto.clear();
+        ignorarEventosPeso = false;
         txtEnvioObservaciones.clear();
+        if (txtEnvioLargo != null) {
+            txtEnvioLargo.clear();
+            txtEnvioAncho.clear();
+            txtEnvioAlto.clear();
+        }
+        ocultarErrorPesoEnvio();
+        reiniciarVistaCalculoEnvio();
     }
 
     @FXML
@@ -589,8 +1103,11 @@ public class PrincipalController {
         Operacion op = tblEnvios.getSelectionModel().getSelectedItem();
         if (op != null) {
             op.setEstado(Operacion.ENTREGADO);
-            operacionDAO.actualizar(op);
-            cargarOperaciones();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.actualizar(op),
+                    () -> cargarOperacionesAsync(true),
+                    "Error al actualizar envío"
+            );
         }
     }
 
@@ -599,8 +1116,11 @@ public class PrincipalController {
         Operacion op = tblEnvios.getSelectionModel().getSelectedItem();
         if (op != null) {
             op.setEstado(Operacion.CANCELADO);
-            operacionDAO.actualizar(op);
-            cargarOperaciones();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.actualizar(op),
+                    () -> cargarOperacionesAsync(true),
+                    "Error al cancelar envío"
+            );
         }
     }
 
@@ -608,9 +1128,15 @@ public class PrincipalController {
     private void eliminarEnvioSeleccionado() {
         Operacion op = tblEnvios.getSelectionModel().getSelectedItem();
         if (op != null) {
-            operacionDAO.eliminar(op.getId());
-            cargarOperaciones();
-            cargarPaquetes();
+            int id = op.getId();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.eliminar(id),
+                    () -> {
+                        cargarOperacionesAsync(true);
+                        cargarPaquetesAsync();
+                    },
+                    "Error al eliminar envío"
+            );
         }
     }
 
@@ -620,26 +1146,36 @@ public class PrincipalController {
         try {
             Operacion op = buscarOperacionPorTextoCombo(cmbPaqueteOperacion.getValue());
             int cantidad = Integer.parseInt(txtPaqueteCantidad.getText().trim());
+            String producto = txtPaqueteProducto.getText().trim();
+            String desc = txtPaqueteDescripcion.getText().trim();
+            Paquete editando = paqueteEditando;
 
-            if (paqueteEditando == null) {
-                Paquete p = new Paquete();
-                p.setIdOperacion(op.getId());
-                p.setNombreProducto(txtPaqueteProducto.getText().trim());
-                p.setCantidad(cantidad);
-                p.setDescripcion(txtPaqueteDescripcion.getText().trim());
-                paqueteDAO.insertar(p);
-            } else {
-                if (op != null) {
-                    paqueteEditando.setIdOperacion(op.getId());
-                }
-                paqueteEditando.setNombreProducto(txtPaqueteProducto.getText().trim());
-                paqueteEditando.setCantidad(cantidad);
-                paqueteEditando.setDescripcion(txtPaqueteDescripcion.getText().trim());
-                paqueteDAO.actualizar(paqueteEditando);
+            if (editando == null && op == null) {
+                mostrarMensaje("Guía requerida", "Seleccione una operación/guía.");
+                return;
             }
 
-            limpiarCamposPaquete();
-            cargarPaquetes();
+            ejecutarEscrituraAsync(() -> {
+                if (editando == null) {
+                    Paquete p = new Paquete();
+                    p.setIdOperacion(op.getId());
+                    p.setNombreProducto(producto);
+                    p.setCantidad(cantidad);
+                    p.setDescripcion(desc);
+                    paqueteDAO.insertar(p);
+                } else {
+                    if (op != null) {
+                        editando.setIdOperacion(op.getId());
+                    }
+                    editando.setNombreProducto(producto);
+                    editando.setCantidad(cantidad);
+                    editando.setDescripcion(desc);
+                    paqueteDAO.actualizar(editando);
+                }
+            }, () -> {
+                limpiarCamposPaquete();
+                cargarPaquetesAsync();
+            }, "Error al guardar paquete");
         } catch (Exception e) {
             mostrarMensaje("Error al guardar paquete", "Seleccione una guía y complete los datos: " + e.getMessage());
         }
@@ -673,57 +1209,82 @@ public class PrincipalController {
     @FXML
     private void filtrarPaquetesPorGuia() {
         Operacion op = buscarOperacionPorTextoCombo(cmbPaqueteOperacion.getValue());
-        if (op != null) {
-            listaPaquetes.setAll(paqueteDAO.listarPorOperacion(op.getId()));
-        } else {
+        if (op == null) {
             mostrarMensaje("Seleccione una guía", "Elija primero una guía en el desplegable superior.");
+            return;
         }
+        int idOp = op.getId();
+        iniciarIndicadorCarga();
+        Task<List<Paquete>> task = new Task<>() {
+            @Override
+            protected List<Paquete> call() {
+                return paqueteDAO.listarPorOperacion(idOp);
+            }
+        };
+        task.setOnSucceeded(e -> {
+            finalizarIndicadorCarga(null);
+            listaPaquetes.setAll(task.getValue());
+        });
+        task.setOnFailed(e -> finalizarIndicadorCarga(null));
+        DB_EXECUTOR.submit(task);
     }
 
     @FXML
     private void verTodosLosPaquetes() {
-        cargarPaquetes();
+        cargarPaquetesAsync();
     }
 
     @FXML
     private void eliminarPaqueteSeleccionado() {
         Paquete p = tblPaquetes.getSelectionModel().getSelectedItem();
         if (p != null) {
-            paqueteDAO.eliminar(p.getId());
-            cargarPaquetes();
+            int id = p.getId();
+            ejecutarEscrituraAsync(
+                    () -> paqueteDAO.eliminar(id),
+                    this::cargarPaquetesAsync,
+                    "Error al eliminar paquete"
+            );
         }
     }
 
     // --- 4. ACCIONES DE RECEPCIÓN Y ENTREGA ---
     @FXML
     private void guardarRecepcion() {
-        try {
-            Transportadora t = buscarTransportadoraPorNombre(cmbRecepcionTransportadora.getValue());
+        Transportadora t = buscarTransportadoraPorNombre(cmbRecepcionTransportadora.getValue());
+        if (t == null) {
+            mostrarMensaje("Transportadora requerida", "Seleccione una transportadora.");
+            return;
+        }
+        String guia = txtRecepcionGuia.getText().trim();
+        String remitente = txtRecepcionRemitente.getText().trim();
+        String destinatario = txtRecepcionDestinatario.getText().trim();
+        String obs = txtRecepcionObservaciones.getText().trim();
+        int idUsuario = obtenerIdUsuarioActual();
+        Operacion editando = recepcionEditando;
 
-            if (recepcionEditando == null) {
+        ejecutarEscrituraAsync(() -> {
+            if (editando == null) {
                 Operacion op = new Operacion();
                 op.setIdTransportadora(t.getId());
-                op.setIdUsuario(obtenerIdUsuarioActual());
+                op.setIdUsuario(idUsuario);
                 op.setTipo(Operacion.RECEPCION);
-                op.setGuia(txtRecepcionGuia.getText().trim());
-                op.setRemitente(txtRecepcionRemitente.getText().trim());
-                op.setDestinatario(txtRecepcionDestinatario.getText().trim());
-                op.setObservaciones(txtRecepcionObservaciones.getText().trim());
+                op.setGuia(guia);
+                op.setRemitente(remitente);
+                op.setDestinatario(destinatario);
+                op.setObservaciones(obs);
                 operacionDAO.insertar(op);
             } else {
-                recepcionEditando.setIdTransportadora(t.getId());
-                recepcionEditando.setGuia(txtRecepcionGuia.getText().trim());
-                recepcionEditando.setRemitente(txtRecepcionRemitente.getText().trim());
-                recepcionEditando.setDestinatario(txtRecepcionDestinatario.getText().trim());
-                recepcionEditando.setObservaciones(txtRecepcionObservaciones.getText().trim());
-                operacionDAO.actualizar(recepcionEditando);
+                editando.setIdTransportadora(t.getId());
+                editando.setGuia(guia);
+                editando.setRemitente(remitente);
+                editando.setDestinatario(destinatario);
+                editando.setObservaciones(obs);
+                operacionDAO.actualizar(editando);
             }
-
+        }, () -> {
             limpiarCamposRecepcion();
-            cargarOperaciones();
-        } catch (Exception e) {
-            mostrarMensaje("Error al guardar recepción", "Verifique los datos: " + e.getMessage());
-        }
+            cargarOperacionesAsync(true);
+        }, "Error al guardar recepción");
     }
 
     @FXML
@@ -753,8 +1314,11 @@ public class PrincipalController {
         Operacion op = tblRecepciones.getSelectionModel().getSelectedItem();
         if (op != null) {
             op.setEstado(Operacion.ENTREGADO);
-            operacionDAO.actualizar(op);
-            cargarOperaciones();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.actualizar(op),
+                    () -> cargarOperacionesAsync(true),
+                    "Error al actualizar recepción"
+            );
         }
     }
 
@@ -763,8 +1327,11 @@ public class PrincipalController {
         Operacion op = tblRecepciones.getSelectionModel().getSelectedItem();
         if (op != null) {
             op.setEstado(Operacion.CANCELADO);
-            operacionDAO.actualizar(op);
-            cargarOperaciones();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.actualizar(op),
+                    () -> cargarOperacionesAsync(true),
+                    "Error al cancelar recepción"
+            );
         }
     }
 
@@ -772,39 +1339,50 @@ public class PrincipalController {
     private void eliminarRecepcionSeleccionada() {
         Operacion op = tblRecepciones.getSelectionModel().getSelectedItem();
         if (op != null) {
-            operacionDAO.eliminar(op.getId());
-            cargarOperaciones();
-            cargarPaquetes();
+            int id = op.getId();
+            ejecutarEscrituraAsync(
+                    () -> operacionDAO.eliminar(id),
+                    () -> {
+                        cargarOperacionesAsync(true);
+                        cargarPaquetesAsync();
+                    },
+                    "Error al eliminar recepción"
+            );
         }
     }
 
     // --- 5. ACCIONES DE TRANSPORTADORAS Y TARIFAS ---
     @FXML
     private void guardarTransportadora() {
-        try {
-            if (transportadoraEditando == null) {
+        String nombre = txtTransNombre.getText().trim();
+        String nit = txtTransNit.getText().trim();
+        String tel = txtTransTelefono.getText().trim();
+        String dir = txtTransDireccion.getText().trim();
+        String servicio = cmbTransServicio.getValue();
+        Transportadora editando = transportadoraEditando;
+
+        ejecutarEscrituraAsync(() -> {
+            if (editando == null) {
                 Transportadora t = new Transportadora();
-                t.setNombre(txtTransNombre.getText().trim());
-                t.setNit(txtTransNit.getText().trim());
-                t.setTelefonoContacto(txtTransTelefono.getText().trim());
-                t.setDireccion(txtTransDireccion.getText().trim());
-                t.setTipoServicio(cmbTransServicio.getValue());
+                t.setNombre(nombre);
+                t.setNit(nit);
+                t.setTelefonoContacto(tel);
+                t.setDireccion(dir);
+                t.setTipoServicio(servicio);
                 t.setActivo(true);
                 transportadoraDAO.insertar(t);
             } else {
-                transportadoraEditando.setNombre(txtTransNombre.getText().trim());
-                transportadoraEditando.setNit(txtTransNit.getText().trim());
-                transportadoraEditando.setTelefonoContacto(txtTransTelefono.getText().trim());
-                transportadoraEditando.setDireccion(txtTransDireccion.getText().trim());
-                transportadoraEditando.setTipoServicio(cmbTransServicio.getValue());
-                transportadoraDAO.actualizar(transportadoraEditando);
+                editando.setNombre(nombre);
+                editando.setNit(nit);
+                editando.setTelefonoContacto(tel);
+                editando.setDireccion(dir);
+                editando.setTipoServicio(servicio);
+                transportadoraDAO.actualizar(editando);
             }
-
+        }, () -> {
             limpiarCamposTransportadora();
-            cargarTransportadoras();
-        } catch (Exception e) {
-            mostrarMensaje("Error al guardar transportadora", e.getMessage());
-        }
+            cargarTransportadorasAsync(true);
+        }, "Error al guardar transportadora");
     }
 
     @FXML
@@ -834,12 +1412,12 @@ public class PrincipalController {
     private void eliminarTransportadoraSeleccionada() {
         Transportadora t = tblTransportadoras.getSelectionModel().getSelectedItem();
         if (t != null) {
-            try {
-                transportadoraDAO.eliminar(t.getId());
-                cargarTransportadoras();
-            } catch (Exception e) {
-                mostrarMensaje("No se puede eliminar", "Esta transportadora ya tiene operaciones asociadas.");
-            }
+            int id = t.getId();
+            ejecutarEscrituraAsync(
+                    () -> transportadoraDAO.eliminar(id),
+                    () -> cargarTransportadorasAsync(true),
+                    "No se puede eliminar (tiene operaciones asociadas)"
+            );
         }
     }
 
@@ -847,24 +1425,34 @@ public class PrincipalController {
     private void guardarTarifa() {
         try {
             Transportadora t = buscarTransportadoraPorNombre(cmbTarifaTransportadora.getValue());
-
-            if (tarifaEditando == null) {
-                Tarifa tarifa = new Tarifa();
-                tarifa.setIdTransportadora(t.getId());
-                tarifa.setPesoMin(new BigDecimal(txtTarifaPesoMin.getText().trim()));
-                tarifa.setPesoMax(new BigDecimal(txtTarifaPesoMax.getText().trim()));
-                tarifa.setValor(new BigDecimal(txtTarifaValor.getText().trim()));
-                tarifaDAO.insertar(tarifa);
-            } else {
-                tarifaEditando.setIdTransportadora(t.getId());
-                tarifaEditando.setPesoMin(new BigDecimal(txtTarifaPesoMin.getText().trim()));
-                tarifaEditando.setPesoMax(new BigDecimal(txtTarifaPesoMax.getText().trim()));
-                tarifaEditando.setValor(new BigDecimal(txtTarifaValor.getText().trim()));
-                tarifaDAO.actualizar(tarifaEditando);
+            if (t == null) {
+                mostrarMensaje("Transportadora requerida", "Seleccione una transportadora.");
+                return;
             }
+            BigDecimal pesoMin = new BigDecimal(txtTarifaPesoMin.getText().trim());
+            BigDecimal pesoMax = new BigDecimal(txtTarifaPesoMax.getText().trim());
+            BigDecimal valor = new BigDecimal(txtTarifaValor.getText().trim());
+            Tarifa editando = tarifaEditando;
 
-            limpiarCamposTarifa();
-            cargarTarifas();
+            ejecutarEscrituraAsync(() -> {
+                if (editando == null) {
+                    Tarifa tarifa = new Tarifa();
+                    tarifa.setIdTransportadora(t.getId());
+                    tarifa.setPesoMin(pesoMin);
+                    tarifa.setPesoMax(pesoMax);
+                    tarifa.setValor(valor);
+                    tarifaDAO.insertar(tarifa);
+                } else {
+                    editando.setIdTransportadora(t.getId());
+                    editando.setPesoMin(pesoMin);
+                    editando.setPesoMax(pesoMax);
+                    editando.setValor(valor);
+                    tarifaDAO.actualizar(editando);
+                }
+            }, () -> {
+                limpiarCamposTarifa();
+                cargarTarifasAsync();
+            }, "Error al guardar tarifa");
         } catch (Exception e) {
             mostrarMensaje("Error al guardar tarifa", e.getMessage());
         }
@@ -894,40 +1482,50 @@ public class PrincipalController {
     private void eliminarTarifaSeleccionada() {
         Tarifa t = tblTarifas.getSelectionModel().getSelectedItem();
         if (t != null) {
-            tarifaDAO.eliminar(t.getId());
-            cargarTarifas();
+            int id = t.getId();
+            ejecutarEscrituraAsync(
+                    () -> tarifaDAO.eliminar(id),
+                    this::cargarTarifasAsync,
+                    "Error al eliminar tarifa"
+            );
         }
     }
 
     // --- 6. ACCIONES DE USUARIOS ---
     @FXML
     private void guardarUsuario() {
-        try {
-            if (usuarioEditando == null) {
+        String nombre = txtUsuNombre.getText().trim();
+        String login = txtUsuLogin.getText().trim();
+        String pass = txtUsuContrasena.getText();
+        String tel = txtUsuTelefono.getText().trim();
+        String email = txtUsuEmail.getText().trim();
+        String rol = cmbUsuRol.getValue();
+        Usuario editando = usuarioEditando;
+
+        ejecutarEscrituraAsync(() -> {
+            if (editando == null) {
                 Usuario u = new Usuario();
-                u.setNombre(txtUsuNombre.getText().trim());
-                u.setLogin(txtUsuLogin.getText().trim());
-                u.setContrasena(txtUsuContrasena.getText());
-                u.setTelefono(txtUsuTelefono.getText().trim());
-                u.setEmail(txtUsuEmail.getText().trim());
-                u.setRol(cmbUsuRol.getValue());
+                u.setNombre(nombre);
+                u.setLogin(login);
+                u.setContrasena(pass);
+                u.setTelefono(tel);
+                u.setEmail(email);
+                u.setRol(rol);
                 u.setActivo(true);
                 usuarioDAO.insertar(u);
             } else {
-                usuarioEditando.setNombre(txtUsuNombre.getText().trim());
-                usuarioEditando.setLogin(txtUsuLogin.getText().trim());
-                usuarioEditando.setContrasena(txtUsuContrasena.getText());
-                usuarioEditando.setTelefono(txtUsuTelefono.getText().trim());
-                usuarioEditando.setEmail(txtUsuEmail.getText().trim());
-                usuarioEditando.setRol(cmbUsuRol.getValue());
-                usuarioDAO.actualizar(usuarioEditando);
+                editando.setNombre(nombre);
+                editando.setLogin(login);
+                editando.setContrasena(pass);
+                editando.setTelefono(tel);
+                editando.setEmail(email);
+                editando.setRol(rol);
+                usuarioDAO.actualizar(editando);
             }
-
+        }, () -> {
             limpiarCamposUsuario();
-            cargarUsuarios();
-        } catch (Exception e) {
-            mostrarMensaje("Error al guardar usuario", e.getMessage());
-        }
+            cargarUsuariosAsync();
+        }, "Error al guardar usuario");
     }
 
     @FXML
@@ -960,8 +1558,11 @@ public class PrincipalController {
         Usuario u = tblUsuarios.getSelectionModel().getSelectedItem();
         if (u != null) {
             u.setActivo(!u.isActivo());
-            usuarioDAO.actualizar(u);
-            cargarUsuarios();
+            ejecutarEscrituraAsync(
+                    () -> usuarioDAO.actualizar(u),
+                    this::cargarUsuariosAsync,
+                    "Error al cambiar estado del usuario"
+            );
         }
     }
 
@@ -969,12 +1570,12 @@ public class PrincipalController {
     private void eliminarUsuarioSeleccionado() {
         Usuario u = tblUsuarios.getSelectionModel().getSelectedItem();
         if (u != null) {
-            try {
-                usuarioDAO.eliminar(u.getId());
-                cargarUsuarios();
-            } catch (Exception e) {
-                mostrarMensaje("No se puede eliminar", "El usuario tiene historial de operaciones; puede desactivarlo.");
-            }
+            int id = u.getId();
+            ejecutarEscrituraAsync(
+                    () -> usuarioDAO.eliminar(id),
+                    this::cargarUsuariosAsync,
+                    "No se puede eliminar (tiene historial de operaciones)"
+            );
         }
     }
 
@@ -1043,6 +1644,8 @@ public class PrincipalController {
 
         Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
+            cerrarExecutor();
+            ConexionPostgresDatabase.closePool();
             Platform.exit();
             System.exit(0);
         }

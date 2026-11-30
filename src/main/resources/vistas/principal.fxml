@@ -159,7 +159,7 @@
                             <FontIcon iconLiteral="fas-list-alt" iconSize="14" iconColor="#1DB954"/>
                             <Label text="HISTORIAL DE OPERACIONES" style="-fx-text-fill: white; -fx-font-size: 12px; -fx-font-weight: bold;" />
                             <Pane HBox.hgrow="ALWAYS" />
-                            <Button text=" Exportar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
+                            <Button fx:id="btnExcelPrincipal" text=" Actualizar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
                                 <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
                             </Button>
                             <Button text="✓ Marcar Entregado" styleClass="btn-success-outline" onAction="#entregarOperacionPrincipal" />
@@ -193,8 +193,12 @@
                         <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposEnvio" />
                     </HBox>
 
-                    <VBox spacing="12.0" styleClass="form-card">
-                        <Label text="Datos del Envío" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
+                    <VBox spacing="10.0" styleClass="form-card">
+                        <HBox alignment="CENTER_LEFT" spacing="12.0">
+                            <Label text="Datos del Envío" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
+                            <Label fx:id="lblErrorPesoEnvio" text="" visible="false" managed="false"
+                                   style="-fx-text-fill: #F3727F; -fx-font-weight: bold; -fx-font-size: 12px;" />
+                        </HBox>
                         <HBox spacing="12.0">
                             <ComboBox fx:id="cmbEnvioTransportadora" promptText="Seleccione Transportadora" prefWidth="230.0" />
                             <TextField fx:id="txtEnvioGuia" promptText="Número de Guía (ej. ENV-101)" HBox.hgrow="ALWAYS" />
@@ -202,11 +206,24 @@
                             <TextField fx:id="txtEnvioDestinatario" promptText="Destinatario" HBox.hgrow="ALWAYS" />
                         </HBox>
                         <HBox spacing="12.0" alignment="CENTER_LEFT">
-                            <TextField fx:id="txtEnvioPeso" promptText="Peso (kg)" prefWidth="140.0" />
-                            <Button text="Calcular Tarifa" styleClass="btn-info" onAction="#calcularTarifaEnvio" />
-                            <TextField fx:id="txtEnvioCosto" promptText="Costo Total ($)" prefWidth="160.0" />
+                            <TextField fx:id="txtEnvioPeso" promptText="Peso en kg (ej. 1,5)" prefWidth="170.0" onAction="#calcularTarifaEnvio">
+                                <tooltip>
+                                    <Tooltip text="Escribe el peso en kilogramos. Usa coma para decimales: 0,5 - 1,5 - 4. También puedes escribir 500 g." />
+                                </tooltip>
+                            </TextField>
+                            <Button fx:id="btnCalcularTarifaEnvio" text="Calcular Tarifa" styleClass="btn-pill-secondary" onAction="#calcularTarifaEnvio" />
+                            <TextField fx:id="txtEnvioCosto" promptText="Costo Total ($)" text="-" editable="false" styleClass="text-field-readonly" prefWidth="160.0" />
                             <TextField fx:id="txtEnvioObservaciones" promptText="Observaciones" HBox.hgrow="ALWAYS" />
-                            <Button text="Guardar Envío" styleClass="btn-primary" onAction="#guardarEnvio" />
+                            <Button fx:id="btnGuardarEnvio" text="Guardar Envío" styleClass="btn-primary" disable="true" onAction="#guardarEnvio" />
+                        </HBox>
+                        <HBox spacing="12.0" alignment="CENTER_LEFT">
+                            <Label text="Dimensiones (opcional, cm):" style="-fx-text-fill: #727272; -fx-font-size: 11px; -fx-font-weight: bold;" />
+                            <TextField fx:id="txtEnvioLargo" promptText="Largo (cm)" prefWidth="105.0" />
+                            <TextField fx:id="txtEnvioAncho" promptText="Ancho (cm)" prefWidth="105.0" />
+                            <TextField fx:id="txtEnvioAlto" promptText="Alto (cm)" prefWidth="105.0" />
+                            <Pane HBox.hgrow="ALWAYS" />
+                            <Label fx:id="lblResumenTarifaEnvio" text="Peso facturable: - | Flete: - | Seguro: - | Total: -"
+                                   style="-fx-text-fill: #B3B3B3; -fx-font-size: 12px;" />
                         </HBox>
                     </VBox>
 
@@ -214,7 +231,7 @@
                         <HBox alignment="CENTER_LEFT" spacing="10.0">
                             <Label text="LISTA DE ENVÍOS REGISTRADOS" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
                             <Pane HBox.hgrow="ALWAYS" />
-                            <Button text=" Exportar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
+                            <Button fx:id="btnExcelEnvios" text=" Actualizar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
                                 <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
                             </Button>
                             <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarEnvioSeleccionado" />
@@ -308,7 +325,7 @@
                         <HBox alignment="CENTER_LEFT" spacing="10.0">
                             <Label text="LISTA DE RECEPCIONES" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
                             <Pane HBox.hgrow="ALWAYS" />
-                            <Button text=" Exportar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
+                            <Button fx:id="btnExcelRecepcion" text=" Actualizar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
                                 <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
                             </Button>
                             <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarRecepcionSeleccionada" />
@@ -447,11 +464,11 @@
     <bottom>
         <HBox alignment="CENTER_LEFT" styleClass="bottom-bar">
             <FontIcon iconLiteral="fab-git-alt" iconSize="14" iconColor="#1DB954"/>
-            <Label styleClass="texto-mono" text=" git: feature/base-estructura   |   Arquitectura: MVC + DAO + PostgreSQL JDBC" />
+            <Label styleClass="texto-mono" text=" git: feature/base-estructura   |   Arquitectura: MVC + DAO + HikariCP + PostgreSQL" />
             <Pane HBox.hgrow="ALWAYS" />
             <HBox spacing="15.0" alignment="CENTER">
                 <Label styleClass="texto-mono" text="Charset: UTF-8" />
-                <Label styleClass="texto-mono, texto-mono-verde" text="● Conectado a Neon" />
+                <Label fx:id="lblEstadoCarga" styleClass="texto-mono, texto-mono-verde" text="● Conectado a Neon" />
             </HBox>
         </HBox>
     </bottom>

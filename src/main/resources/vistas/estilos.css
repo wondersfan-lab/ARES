@@ -1,5 +1,5 @@
 /* =======================================================
-   ESTILOS ARES LOGISTICS - SPOTIFY DARK THEME
+   ESTILOS ARES LOGISTICS 
    ======================================================= */
 
 * {
@@ -154,6 +154,29 @@
 .btn-secondary:hover {
     -fx-background-color: #333333;
     -fx-border-color: -ares-green-main;
+}
+
+.btn-pill-secondary {
+    -fx-background-color: transparent;
+    -fx-border-color: #727272;
+    -fx-border-radius: 500px;
+    -fx-background-radius: 500px;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-weight: bold;
+    -fx-padding: 7 18;
+    -fx-cursor: hand;
+}
+.btn-pill-secondary:hover {
+    -fx-border-color: #FFFFFF;
+    -fx-background-color: #1F1F1F;
+}
+
+.text-field-readonly {
+    -fx-background-color: #181818;
+    -fx-text-fill: #1ED760;
+    -fx-border-color: #2A2A2A;
+    -fx-font-weight: bold;
+    -fx-opacity: 0.95;
 }
 
 .btn-info {

@@ -1,5 +1,7 @@
 package com.uniajc.vista;
 
+import com.uniajc.config.ConexionPostgresDatabase;
+import com.uniajc.controlador.PrincipalController;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -34,6 +36,12 @@ public class MainApp extends Application {
         primaryStage.initStyle(StageStyle.TRANSPARENT);
         primaryStage.centerOnScreen();
         primaryStage.show();
+    }
+
+    @Override
+    public void stop() {
+        PrincipalController.cerrarExecutor();
+        ConexionPostgresDatabase.closePool();
     }
 
     public static void main(String[] args) {
