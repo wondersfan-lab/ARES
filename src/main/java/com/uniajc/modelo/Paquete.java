@@ -1,6 +1,5 @@
 package com.uniajc.modelo;
 
-
 public class Paquete {
     private int id;
     private int idOperacion;
@@ -32,4 +31,11 @@ public class Paquete {
 
     public int getCantidad() { return cantidad; }
     public void setCantidad(int cantidad) { this.cantidad = cantidad; }
+
+    public boolean esValido() {
+        return idOperacion > 0
+                && nombreProducto != null
+                && !nombreProducto.isBlank()
+                && cantidad > 0;
+    }
 }

@@ -21,6 +21,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -31,6 +32,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,11 +42,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Servicio encargado de generar y actualizar el archivo Registros_ARES.xlsx
- * desde la base de datos (una sola consulta con JOIN), creando una hoja Resumen
- * y una hoja independiente por cada transportadora registrada.
- */
 public class ExportadorExcel {
 
     public static final String NOMBRE_ARCHIVO = "Registros_ARES.xlsx";
@@ -52,28 +49,34 @@ public class ExportadorExcel {
 
     private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter FORMATO_FECHA_HORA = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private static final String[] CABECERAS_OPERACION = {
-        "ID", "GUÍA", "TIPO", "ID TRANSPORTADORA", "ID USUARIO",
-        "REMITENTE", "DESTINATARIO", "PESO (KG)", "COSTO ($)",
-        "ESTADO", "FECHA", "HORA", "OBSERVACIONES"
+        "ID", "GUÍA", "TIPO", "TRANSPORTADORA", "REGISTRADO POR",
+        "REMITENTE", "DESTINATARIO", "TEL. DESTINATARIO", "PESO (KG)", "COSTO ($)",
+        "ESTADO", "FECHA", "HORA", "RECEPTOR", "DOC. RECEPTOR",
+        "ENTREGADO POR", "FECHA ENTREGA", "OBSERVACIONES"
     };
 
-    // Anchos fijos en unidades de 1/256 de carácter (sin usar autoSizeColumn)
     private static final int[] ANCHOS_COLUMNAS = {
-        10 * 256, // ID
-        20 * 256, // GUÍA
-        16 * 256, // TIPO
-        22 * 256, // ID TRANSPORTADORA
-        15 * 256, // ID USUARIO
-        28 * 256, // REMITENTE
-        28 * 256, // DESTINATARIO
-        15 * 256, // PESO (KG)
-        20 * 256, // COSTO ($)
-        16 * 256, // ESTADO
-        16 * 256, // FECHA
-        14 * 256, // HORA
-        36 * 256  // OBSERVACIONES
+        10 * 256,
+        18 * 256,
+        14 * 256,
+        20 * 256,
+        24 * 256,
+        24 * 256,
+        24 * 256,
+        18 * 256,
+        14 * 256,
+        18 * 256,
+        15 * 256,
+        14 * 256,
+        12 * 256,
+        22 * 256,
+        18 * 256,
+        22 * 256,
+        20 * 256,
+        32 * 256
     };
 
     public static class ResultadoExportacion {
@@ -92,10 +95,79 @@ public class ExportadorExcel {
         public int getTotalRegistros() { return totalRegistros; }
     }
 
+    public static class RegistroReporte {
+        private final int idOperacion;
+        private final String guia;
+        private final String tipo;
+        private final int idTransportadora;
+        private final String nombreTransportadora;
+        private final String nombreUsuarioRegistro;
+        private final String remitente;
+        private final String destinatario;
+        private final String telefonoDestinatario;
+        private final BigDecimal peso;
+        private final BigDecimal costo;
+        private final String estado;
+        private final LocalDate fecha;
+        private final LocalTime hora;
+        private final String nombreReceptor;
+        private final String documentoReceptor;
+        private final String nombreUsuarioEntrega;
+        private final OffsetDateTime fechaHoraEntrega;
+        private final String observaciones;
+
+        public RegistroReporte(int idOperacion, String guia, String tipo, int idTransportadora,
+                               String nombreTransportadora, String nombreUsuarioRegistro,
+                               String remitente, String destinatario, String telefonoDestinatario,
+                               BigDecimal peso, BigDecimal costo, String estado, LocalDate fecha, LocalTime hora,
+                               String nombreReceptor, String documentoReceptor, String nombreUsuarioEntrega,
+                               OffsetDateTime fechaHoraEntrega, String observaciones) {
+            this.idOperacion = idOperacion;
+            this.guia = guia;
+            this.tipo = tipo;
+            this.idTransportadora = idTransportadora;
+            this.nombreTransportadora = nombreTransportadora;
+            this.nombreUsuarioRegistro = nombreUsuarioRegistro;
+            this.remitente = remitente;
+            this.destinatario = destinatario;
+            this.telefonoDestinatario = telefonoDestinatario;
+            this.peso = peso;
+            this.costo = costo;
+            this.estado = estado;
+            this.fecha = fecha;
+            this.hora = hora;
+            this.nombreReceptor = nombreReceptor;
+            this.documentoReceptor = documentoReceptor;
+            this.nombreUsuarioEntrega = nombreUsuarioEntrega;
+            this.fechaHoraEntrega = fechaHoraEntrega;
+            this.observaciones = observaciones;
+        }
+
+        public int getIdOperacion() { return idOperacion; }
+        public String getGuia() { return guia; }
+        public String getTipo() { return tipo; }
+        public int getIdTransportadora() { return idTransportadora; }
+        public String getNombreTransportadora() { return nombreTransportadora; }
+        public String getNombreUsuarioRegistro() { return nombreUsuarioRegistro; }
+        public String getRemitente() { return remitente; }
+        public String getDestinatario() { return destinatario; }
+        public String getTelefonoDestinatario() { return telefonoDestinatario; }
+        public BigDecimal getPeso() { return peso; }
+        public BigDecimal getCosto() { return costo; }
+        public String getEstado() { return estado; }
+        public LocalDate getFecha() { return fecha; }
+        public LocalTime getHora() { return hora; }
+        public String getNombreReceptor() { return nombreReceptor; }
+        public String getDocumentoReceptor() { return documentoReceptor; }
+        public String getNombreUsuarioEntrega() { return nombreUsuarioEntrega; }
+        public OffsetDateTime getFechaHoraEntrega() { return fechaHoraEntrega; }
+        public String getObservaciones() { return observaciones; }
+    }
+
     private static class GrupoTransportadora {
         final int idTransportadora;
         final String nombreTransportadora;
-        final List<Operacion> operaciones = new ArrayList<>();
+        final List<RegistroReporte> operaciones = new ArrayList<>();
 
         GrupoTransportadora(int idTransportadora, String nombreTransportadora) {
             this.idTransportadora = idTransportadora;
@@ -103,13 +175,13 @@ public class ExportadorExcel {
         }
     }
 
-    /**
-     * Consulta todas las transportadoras y sus operaciones en una sola consulta con LEFT JOIN
-     * y regenera Registros_ARES.xlsx de manera atómica mediante un archivo temporal.
-     */
     public static ResultadoExportacion exportarDesdeBaseDeDatos() throws IOException {
+        return exportarDesdeBaseDeDatos(null, null);
+    }
+
+    public static ResultadoExportacion exportarDesdeBaseDeDatos(LocalDate fechaDesde, LocalDate fechaHasta) throws IOException {
         long t0 = System.nanoTime();
-        Map<Integer, GrupoTransportadora> grupos = consultarOperacionesPorTransportadoraJoin();
+        Map<Integer, GrupoTransportadora> grupos = consultarOperacionesPorTransportadoraJoin(fechaDesde, fechaHasta);
         Path rutaFinal = Paths.get(NOMBRE_ARCHIVO);
         Path rutaTemp = Paths.get(NOMBRE_ARCHIVO_TMP);
 
@@ -119,7 +191,6 @@ public class ExportadorExcel {
             DataFormat dataFormat = workbook.createDataFormat();
             short formatoMoneda = dataFormat.getFormat("$ #,##0");
 
-            // Estilo de cabecera: fondo oscuro ejecutivo, texto blanco en negrita
             CellStyle estiloCabecera = workbook.createCellStyle();
             estiloCabecera.setFillForegroundColor(IndexedColors.GREY_80_PERCENT.getIndex());
             estiloCabecera.setFillPattern(FillPatternType.SOLID_FOREGROUND);
@@ -133,18 +204,15 @@ public class ExportadorExcel {
             fuenteCabecera.setFontHeightInPoints((short) 11);
             estiloCabecera.setFont(fuenteCabecera);
 
-            // Estilo de celdas de datos
             CellStyle estiloDatos = workbook.createCellStyle();
             estiloDatos.setAlignment(HorizontalAlignment.CENTER);
             estiloDatos.setVerticalAlignment(VerticalAlignment.CENTER);
             aplicarBordes(estiloDatos);
 
-            // Estilo de moneda para costos
             CellStyle estiloCosto = workbook.createCellStyle();
             estiloCosto.cloneStyleFrom(estiloDatos);
             estiloCosto.setDataFormat(formatoMoneda);
 
-            // Estilo para fila de totales
             CellStyle estiloTotalEtiqueta = workbook.createCellStyle();
             estiloTotalEtiqueta.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
             estiloTotalEtiqueta.setFillPattern(FillPatternType.SOLID_FOREGROUND);
@@ -163,16 +231,13 @@ public class ExportadorExcel {
 
             Set<String> nombresHojasUsados = new HashSet<>();
 
-            // 1. Primera hoja: Resumen general por transportadora
             crearHojaResumen(workbook, grupos, estiloCabecera, estiloDatos, estiloCosto,
                     estiloTotalEtiqueta, estiloTotalCosto, nombresHojasUsados);
 
-            // 2. Una hoja independiente por cada transportadora registrada
             for (GrupoTransportadora grupo : grupos.values()) {
                 String nombreHoja = obtenerNombreHojaUnico(grupo.nombreTransportadora, nombresHojasUsados);
                 Sheet hoja = workbook.createSheet(nombreHoja);
 
-                // Cabecera
                 Row filaCabecera = hoja.createRow(0);
                 filaCabecera.setHeightInPoints(26f);
                 for (int i = 0; i < CABECERAS_OPERACION.length; i++) {
@@ -182,49 +247,54 @@ public class ExportadorExcel {
                     hoja.setColumnWidth(i, ANCHOS_COLUMNAS[i]);
                 }
 
-                // Filas de operaciones de esta transportadora
                 int numFila = 1;
                 double sumaCostos = 0.0;
 
-                for (Operacion op : grupo.operaciones) {
+                for (RegistroReporte reg : grupo.operaciones) {
                     totalOperaciones++;
                     Row fila = hoja.createRow(numFila++);
                     fila.setHeightInPoints(21f);
 
-                    crearCeldaNumero(fila, 0, op.getId(), estiloDatos);
-                    crearCeldaTexto(fila, 1, op.getGuia(), estiloDatos);
-                    crearCeldaTexto(fila, 2, op.getTipo(), estiloDatos);
-                    crearCeldaNumero(fila, 3, op.getIdTransportadora(), estiloDatos);
-                    crearCeldaNumero(fila, 4, op.getIdUsuario(), estiloDatos);
-                    crearCeldaTexto(fila, 5, op.getRemitente(), estiloDatos);
-                    crearCeldaTexto(fila, 6, op.getDestinatario(), estiloDatos);
+                    crearCeldaNumero(fila, 0, reg.getIdOperacion(), estiloDatos);
+                    crearCeldaTexto(fila, 1, reg.getGuia(), estiloDatos);
+                    crearCeldaTexto(fila, 2, reg.getTipo(), estiloDatos);
+                    crearCeldaTexto(fila, 3, reg.getNombreTransportadora(), estiloDatos);
+                    crearCeldaTexto(fila, 4, reg.getNombreUsuarioRegistro(), estiloDatos);
+                    crearCeldaTexto(fila, 5, reg.getRemitente(), estiloDatos);
+                    crearCeldaTexto(fila, 6, reg.getDestinatario(), estiloDatos);
+                    crearCeldaTexto(fila, 7, reg.getTelefonoDestinatario() != null ? reg.getTelefonoDestinatario() : "-", estiloDatos);
 
-                    if (op.getPeso() != null) {
-                        crearCeldaDecimal(fila, 7, op.getPeso().doubleValue(), estiloDatos);
+                    if (reg.getPeso() != null) {
+                        crearCeldaDecimal(fila, 8, reg.getPeso().doubleValue(), estiloDatos);
                     } else {
-                        crearCeldaTexto(fila, 7, "N/A", estiloDatos);
+                        crearCeldaTexto(fila, 8, "N/A", estiloDatos);
                     }
 
-                    double costoOp = (op.getCosto() != null) ? op.getCosto().doubleValue() : 0.0;
-                    if (!Operacion.CANCELADO.equals(op.getEstado())) {
+                    double costoOp = reg.getCosto() != null ? reg.getCosto().doubleValue() : 0.0;
+                    if (!Operacion.CANCELADO.equals(reg.getEstado())) {
                         sumaCostos += costoOp;
                     }
-                    Cell celdaCosto = fila.createCell(8);
+                    Cell celdaCosto = fila.createCell(9);
                     celdaCosto.setCellValue(costoOp);
                     celdaCosto.setCellStyle(estiloCosto);
 
-                    crearCeldaTexto(fila, 9, op.getEstado(), estiloDatos);
-                    crearCeldaTexto(fila, 10, op.getFecha() != null ? op.getFecha().format(FORMATO_FECHA) : "", estiloDatos);
-                    crearCeldaTexto(fila, 11, op.getHora() != null ? op.getHora().format(FORMATO_HORA) : "", estiloDatos);
-                    crearCeldaTexto(fila, 12, op.getObservaciones() != null ? op.getObservaciones() : "-", estiloDatos);
+                    crearCeldaTexto(fila, 10, reg.getEstado(), estiloDatos);
+                    crearCeldaTexto(fila, 11, reg.getFecha() != null ? reg.getFecha().format(FORMATO_FECHA) : "", estiloDatos);
+                    crearCeldaTexto(fila, 12, reg.getHora() != null ? reg.getHora().format(FORMATO_HORA) : "", estiloDatos);
+                    crearCeldaTexto(fila, 13, reg.getNombreReceptor() != null ? reg.getNombreReceptor() : "-", estiloDatos);
+                    crearCeldaTexto(fila, 14, reg.getDocumentoReceptor() != null ? reg.getDocumentoReceptor() : "-", estiloDatos);
+                    crearCeldaTexto(fila, 15, reg.getNombreUsuarioEntrega() != null ? reg.getNombreUsuarioEntrega() : "-", estiloDatos);
+                    String fechaEnt = reg.getFechaHoraEntrega() != null
+                            ? reg.getFechaHoraEntrega().atZoneSameInstant(Operacion.ZONA).format(FORMATO_FECHA_HORA)
+                            : "-";
+                    crearCeldaTexto(fila, 16, fechaEnt, estiloDatos);
+                    crearCeldaTexto(fila, 17, reg.getObservaciones() != null ? reg.getObservaciones() : "-", estiloDatos);
                 }
 
-                // Congelar cabecera y activar autofiltro
                 hoja.createFreezePane(0, 1);
                 int ultimaFilaFiltro = Math.max(0, numFila - 1);
                 hoja.setAutoFilter(new CellRangeAddress(0, ultimaFilaFiltro, 0, CABECERAS_OPERACION.length - 1));
 
-                // Fila de totales al final de la hoja
                 Row filaTotal = hoja.createRow(numFila);
                 filaTotal.setHeightInPoints(23f);
                 for (int i = 0; i < CABECERAS_OPERACION.length; i++) {
@@ -233,13 +303,12 @@ public class ExportadorExcel {
                 }
                 filaTotal.getCell(0).setCellValue("TOTAL");
                 filaTotal.getCell(1).setCellValue(grupo.operaciones.size() + " operaciones");
-                filaTotal.getCell(7).setCellValue("TOTAL COSTOS:");
-                Cell celdaTotalCosto = filaTotal.getCell(8);
+                filaTotal.getCell(8).setCellValue("TOTAL COSTOS:");
+                Cell celdaTotalCosto = filaTotal.getCell(9);
                 celdaTotalCosto.setCellValue(sumaCostos);
                 celdaTotalCosto.setCellStyle(estiloTotalCosto);
             }
 
-            // Escribir primero al archivo temporal
             try (FileOutputStream fos = new FileOutputStream(rutaTemp.toFile())) {
                 workbook.write(fos);
             }
@@ -248,7 +317,6 @@ public class ExportadorExcel {
             throw new IOException("Cierra el archivo de Excel e inténtalo de nuevo", e);
         }
 
-        // Reemplazar atómicamente el archivo definitivo
         try {
             Files.move(rutaTemp, rutaFinal, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
@@ -257,18 +325,24 @@ public class ExportadorExcel {
         }
 
         if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
-            System.out.printf("[PERF] ExportadorExcel generó %d hojas de transportadora (%d registros) en %.2f ms%n",
+            System.out.printf("[PERF] ExportadorExcel generó %d hojas (%d registros) en %.2f ms%n",
                     grupos.size(), totalOperaciones, (System.nanoTime() - t0) / 1_000_000.0);
         }
 
         return new ResultadoExportacion(rutaFinal.toFile().getAbsoluteFile(), grupos.size(), totalOperaciones);
     }
 
-    /**
-     * Método de compatibilidad que delega en la exportación completa desde la base de datos.
-     */
     public static File exportarOperaciones(List<Operacion> operaciones) throws IOException {
         return exportarDesdeBaseDeDatos().getArchivo();
+    }
+
+    public static List<RegistroReporte> consultarRegistrosParaVistaPrevia(LocalDate fechaDesde, LocalDate fechaHasta) {
+        Map<Integer, GrupoTransportadora> grupos = consultarOperacionesPorTransportadoraJoin(fechaDesde, fechaHasta);
+        List<RegistroReporte> lista = new ArrayList<>();
+        for (GrupoTransportadora g : grupos.values()) {
+            lista.addAll(g.operaciones);
+        }
+        return lista;
     }
 
     private static void crearHojaResumen(Workbook workbook,
@@ -283,10 +357,10 @@ public class ExportadorExcel {
         Sheet hoja = workbook.createSheet(nombreResumen);
 
         String[] cabecerasResumen = {
-            "ID TRANSPORTADORA", "TRANSPORTADORA", "CANTIDAD DE OPERACIONES", "TOTAL COSTOS ($)"
+            "TRANSPORTADORA", "CANTIDAD DE OPERACIONES", "ENTREGADAS", "ACTIVAS", "TOTAL COSTOS ($)"
         };
         int[] anchosResumen = {
-            22 * 256, 30 * 256, 28 * 256, 24 * 256
+            28 * 256, 26 * 256, 18 * 256, 18 * 256, 24 * 256
         };
 
         Row filaCab = hoja.createRow(0);
@@ -300,6 +374,8 @@ public class ExportadorExcel {
 
         int numFila = 1;
         int totalGeneralOps = 0;
+        int totalGeneralEntregadas = 0;
+        int totalGeneralActivas = 0;
         double totalGeneralCostos = 0.0;
 
         for (GrupoTransportadora g : grupos.values()) {
@@ -307,20 +383,30 @@ public class ExportadorExcel {
             fila.setHeightInPoints(21f);
 
             int cant = g.operaciones.size();
+            int entregadas = 0;
+            int activas = 0;
             double suma = 0.0;
-            for (Operacion op : g.operaciones) {
+            for (RegistroReporte op : g.operaciones) {
+                if (Operacion.ENTREGADO.equals(op.getEstado())) {
+                    entregadas++;
+                } else if (Operacion.REGISTRADO.equals(op.getEstado())) {
+                    activas++;
+                }
                 if (op.getCosto() != null && !Operacion.CANCELADO.equals(op.getEstado())) {
                     suma += op.getCosto().doubleValue();
                 }
             }
             totalGeneralOps += cant;
+            totalGeneralEntregadas += entregadas;
+            totalGeneralActivas += activas;
             totalGeneralCostos += suma;
 
-            crearCeldaNumero(fila, 0, g.idTransportadora, estiloDatos);
-            crearCeldaTexto(fila, 1, g.nombreTransportadora, estiloDatos);
-            crearCeldaNumero(fila, 2, cant, estiloDatos);
+            crearCeldaTexto(fila, 0, g.nombreTransportadora, estiloDatos);
+            crearCeldaNumero(fila, 1, cant, estiloDatos);
+            crearCeldaNumero(fila, 2, entregadas, estiloDatos);
+            crearCeldaNumero(fila, 3, activas, estiloDatos);
 
-            Cell celdaSuma = fila.createCell(3);
+            Cell celdaSuma = fila.createCell(4);
             celdaSuma.setCellValue(suma);
             celdaSuma.setCellStyle(estiloCosto);
         }
@@ -334,55 +420,83 @@ public class ExportadorExcel {
             Cell c = filaTotal.createCell(i);
             c.setCellStyle(estiloTotalEtiqueta);
         }
-        filaTotal.getCell(0).setCellValue("TOTAL GENERAL");
-        filaTotal.getCell(1).setCellValue(grupos.size() + " transportadoras");
-        filaTotal.getCell(2).setCellValue(totalGeneralOps);
-        Cell celdaTotalCosto = filaTotal.getCell(3);
+        filaTotal.getCell(0).setCellValue("TOTAL GENERAL (" + grupos.size() + " transportadoras)");
+        filaTotal.getCell(1).setCellValue(totalGeneralOps);
+        filaTotal.getCell(2).setCellValue(totalGeneralEntregadas);
+        filaTotal.getCell(3).setCellValue(totalGeneralActivas);
+        Cell celdaTotalCosto = filaTotal.getCell(4);
         celdaTotalCosto.setCellValue(totalGeneralCostos);
         celdaTotalCosto.setCellStyle(estiloTotalCosto);
     }
 
-    /**
-     * Una sola consulta con LEFT JOIN entre ares.transportadora y ares.operacion (sin N+1).
-     */
-    private static Map<Integer, GrupoTransportadora> consultarOperacionesPorTransportadoraJoin() {
-        String sql = "SELECT t.id_transportadora AS trans_id, t.nombre AS trans_nombre, "
-                   + "o.id_operacion, o.id_usuario, o.tipo, o.guia, o.fecha, o.hora, "
-                   + "o.estado, o.remitente, o.destinatario, o.peso, o.costo, o.observaciones "
-                   + "FROM ares.transportadora t "
-                   + "LEFT JOIN ares.operacion o ON o.id_transportadora = t.id_transportadora "
-                   + "ORDER BY t.id_transportadora ASC, o.fecha DESC, o.hora DESC, o.id_operacion DESC";
+    private static Map<Integer, GrupoTransportadora> consultarOperacionesPorTransportadoraJoin(
+            LocalDate fechaDesde, LocalDate fechaHasta) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT t.id_transportadora AS trans_id, t.nombre AS trans_nombre, "
+              + "o.id_operacion, o.tipo, o.guia, o.fecha, o.hora, o.estado, "
+              + "o.remitente, o.destinatario, o.telefono_destinatario, o.peso, o.costo, o.observaciones, "
+              + "o.fecha_hora_entrega, o.nombre_receptor, o.documento_receptor, "
+              + "u.nombre AS usuario_registro, ue.nombre AS usuario_entrega "
+              + "FROM ares.transportadora t "
+              + "LEFT JOIN ares.operacion o ON o.id_transportadora = t.id_transportadora "
+        );
+
+        List<Object> params = new ArrayList<>();
+        if (fechaDesde != null) {
+            sql.append("AND o.fecha >= ? ");
+            params.add(fechaDesde);
+        }
+        if (fechaHasta != null) {
+            sql.append("AND o.fecha <= ? ");
+            params.add(fechaHasta);
+        }
+
+        sql.append("LEFT JOIN ares.usuario u ON u.id_usuario = o.id_usuario ")
+           .append("LEFT JOIN ares.usuario ue ON ue.id_usuario = o.id_usuario_entrega ")
+           .append("ORDER BY t.id_transportadora ASC, o.fecha DESC, o.hora DESC, o.id_operacion DESC");
 
         Map<Integer, GrupoTransportadora> mapa = new LinkedHashMap<>();
 
         try (Connection conn = ConexionPostgresDatabase.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
+             PreparedStatement ps = conn.prepareStatement(sql.toString())) {
 
-            while (rs.next()) {
-                int idTrans = rs.getInt("trans_id");
-                String nomTrans = rs.getString("trans_nombre");
+            for (int i = 0; i < params.size(); i++) {
+                ps.setObject(i + 1, params.get(i));
+            }
 
-                GrupoTransportadora grupo = mapa.computeIfAbsent(
-                        idTrans, k -> new GrupoTransportadora(idTrans, nomTrans));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int idTrans = rs.getInt("trans_id");
+                    String nomTrans = rs.getString("trans_nombre");
 
-                int idOperacion = rs.getInt("id_operacion");
-                if (!rs.wasNull() && idOperacion > 0) {
-                    Operacion op = new Operacion();
-                    op.setId(idOperacion);
-                    op.setIdTransportadora(idTrans);
-                    op.setIdUsuario(rs.getInt("id_usuario"));
-                    op.setTipo(rs.getString("tipo"));
-                    op.setGuia(rs.getString("guia"));
-                    op.setFecha(rs.getObject("fecha", LocalDate.class));
-                    op.setHora(rs.getObject("hora", LocalTime.class));
-                    op.setEstado(rs.getString("estado"));
-                    op.setRemitente(rs.getString("remitente"));
-                    op.setDestinatario(rs.getString("destinatario"));
-                    op.setPeso(rs.getBigDecimal("peso"));
-                    op.setCosto(rs.getBigDecimal("costo"));
-                    op.setObservaciones(rs.getString("observaciones"));
-                    grupo.operaciones.add(op);
+                    GrupoTransportadora grupo = mapa.computeIfAbsent(
+                            idTrans, k -> new GrupoTransportadora(idTrans, nomTrans));
+
+                    int idOperacion = rs.getInt("id_operacion");
+                    if (!rs.wasNull() && idOperacion > 0) {
+                        RegistroReporte reg = new RegistroReporte(
+                                idOperacion,
+                                rs.getString("guia"),
+                                rs.getString("tipo"),
+                                idTrans,
+                                nomTrans,
+                                rs.getString("usuario_registro"),
+                                rs.getString("remitente"),
+                                rs.getString("destinatario"),
+                                rs.getString("telefono_destinatario"),
+                                rs.getBigDecimal("peso"),
+                                rs.getBigDecimal("costo"),
+                                rs.getString("estado"),
+                                rs.getObject("fecha", LocalDate.class),
+                                rs.getObject("hora", LocalTime.class),
+                                rs.getString("nombre_receptor"),
+                                rs.getString("documento_receptor"),
+                                rs.getString("usuario_entrega"),
+                                rs.getObject("fecha_hora_entrega", OffsetDateTime.class),
+                                rs.getString("observaciones")
+                        );
+                        grupo.operaciones.add(reg);
+                    }
                 }
             }
         } catch (SQLException e) {
@@ -392,10 +506,6 @@ public class ExportadorExcel {
         return mapa;
     }
 
-    /**
-     * Limpia caracteres prohibidos por Excel (: \ / ? * [ ]), recorta a 31 caracteres
-     * y evita colisiones agregando sufijos " (2)", " (3)".
-     */
     public static String obtenerNombreHojaUnico(String nombreOriginal, Set<String> nombresUsadosLower) {
         String limpio = (nombreOriginal == null ? "" : nombreOriginal)
                 .replaceAll("[:\\\\/?*\\[\\]]", "-")

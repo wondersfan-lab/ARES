@@ -1,13 +1,5 @@
 package com.uniajc.modelo;
 
-/**
- * Operador con el que trabaja el negocio (Mercado Libre, Envía, Coordinadora...).
- * Corresponde a la tabla ares.transportadora.
- *
- * Decisión: tipoServicio indica qué operaciones hace el operador
- * (solo envíos, solo recepciones o ambas). Se usan constantes en vez de
- * escribir el texto a mano en cada lugar, para evitar errores de digitación.
- */
 public class Transportadora {
 
     public static final String SERVICIO_ENVIO = "ENVIO";
@@ -56,8 +48,24 @@ public class Transportadora {
     public boolean isActivo() { return activo; }
     public void setActivo(boolean activo) { this.activo = activo; }
 
+    public boolean soportaEnvios() {
+        return activo && (SERVICIO_ENVIO.equals(tipoServicio) || SERVICIO_AMBOS.equals(tipoServicio));
+    }
+
+    public boolean soportaRecepciones() {
+        return activo && (SERVICIO_RECEPCION.equals(tipoServicio) || SERVICIO_AMBOS.equals(tipoServicio));
+    }
+
+    public void activar() {
+        this.activo = true;
+    }
+
+    public void desactivar() {
+        this.activo = false;
+    }
+
     @Override
     public String toString() {
-        return nombre;
+        return nombre != null ? nombre : "";
     }
 }

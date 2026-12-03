@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="18.0" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.PaquetesController">
+
+    <HBox alignment="CENTER_LEFT">
+        <VBox HBox.hgrow="ALWAYS" spacing="2">
+            <Label text="Paquetes y Guías" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
+            <Label text="Detalle de productos contenidos en cada guía de envío o recepción." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
+        </VBox>
+        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposPaquete" />
+    </HBox>
+
+    <VBox spacing="10.0" styleClass="form-card">
+        <HBox alignment="CENTER_LEFT" spacing="12.0">
+            <Label text="Agregar / Editar Paquete" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
+            <Label fx:id="lblErrorPaquete" text="" visible="false" managed="false" styleClass="texto-error" />
+        </HBox>
+
+        <HBox spacing="12.0" alignment="CENTER_LEFT">
+            <ComboBox fx:id="cmbPaqueteOperacion" promptText="Seleccione Operación / Guía" prefWidth="300.0" />
+            <TextField fx:id="txtPaqueteProducto" promptText="Nombre del Producto" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtPaqueteCantidad" promptText="Cant." text="1" prefWidth="80.0" />
+            <TextField fx:id="txtPaqueteDescripcion" promptText="Descripción del paquete" HBox.hgrow="ALWAYS" />
+            <Button text="Guardar Paquete" styleClass="btn-primary" onAction="#guardarPaquete" />
+        </HBox>
+    </VBox>
+
+    <VBox spacing="12.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
+        <HBox alignment="CENTER_LEFT" spacing="10.0">
+            <Label text="PAQUETES REGISTRADOS" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
+            <Pane HBox.hgrow="ALWAYS" />
+            <Button text="Filtrar por Guía Seleccionada" styleClass="btn-info" onAction="#filtrarPaquetesPorGuia" />
+            <Button text="Ver Todos" styleClass="btn-secondary" onAction="#verTodosLosPaquetes" />
+            <Button fx:id="btnEditarPaquete" text="Cargar para Editar" styleClass="btn-warning" onAction="#cargarPaqueteSeleccionado" />
+            <Button fx:id="btnEliminarPaquete" text="Eliminar Seleccionado" styleClass="btn-danger-outline" onAction="#eliminarPaqueteSeleccionado" />
+        </HBox>
+
+        <TableView fx:id="tblPaquetes" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="colPaqId" text="ID" prefWidth="70.0" />
+                <TableColumn fx:id="colPaqGuia" text="GUÍA ASOCIADA" prefWidth="200.0" />
+                <TableColumn fx:id="colPaqProducto" text="PRODUCTO" prefWidth="220.0" />
+                <TableColumn fx:id="colPaqDescripcion" text="DESCRIPCIÓN" prefWidth="290.0" />
+                <TableColumn fx:id="colPaqCantidad" text="CANTIDAD" prefWidth="95.0" />
+            </columns>
+        </TableView>
+    </VBox>
+</VBox>

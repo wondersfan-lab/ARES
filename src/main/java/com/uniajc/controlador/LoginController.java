@@ -13,20 +13,35 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
+import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 
 public class LoginController {
 
+    @FXML private StackPane rootLogin;
     @FXML private TextField txtUsuario;
     @FXML private PasswordField txtPassword;
     @FXML private Label lblError;
     @FXML private Button btnIngresar;
 
     private final UsuarioDAO usuarioDAO = new UsuarioDAO();
+    private double xOffset = 0;
+    private double yOffset = 0;
 
     @FXML
     public void initialize() {
-        // A2. Warm-up de Neon en segundo plano apenas se muestra la pantalla de Login
+        if (rootLogin != null) {
+            rootLogin.setOnMousePressed(e -> {
+                xOffset = e.getSceneX();
+                yOffset = e.getSceneY();
+            });
+            rootLogin.setOnMouseDragged(e -> {
+                Stage stage = (Stage) rootLogin.getScene().getWindow();
+                stage.setX(e.getScreenX() - xOffset);
+                stage.setY(e.getScreenY() - yOffset);
+            });
+        }
+
         Thread warmUpThread = new Thread(ConexionPostgresDatabase::warmUp, "ares-neon-warmup");
         warmUpThread.setDaemon(true);
         warmUpThread.start();
@@ -37,23 +52,21 @@ public class LoginController {
         if (btnIngresar != null && btnIngresar.isDisabled()) {
             return;
         }
-        lblError.setVisible(false);
-        String usr = txtUsuario.getText().trim();
-        String pass = txtPassword.getText();
+        UIHelper.mostrarVisible(lblError, false);
+        String usr = txtUsuario.getText() != null ? txtUsuario.getText().trim() : "";
+        String pass = txtPassword.getText() != null ? txtPassword.getText() : "";
 
         if (usr.isBlank() || pass.isBlank()) {
             lblError.setText("Debe ingresar usuario y contraseña.");
-            lblError.setVisible(true);
+            UIHelper.mostrarVisible(lblError, true);
             return;
         }
 
-        // Deshabilitar botón y mostrar estado mientras valida en segundo plano
         if (btnIngresar != null) {
             btnIngresar.setDisable(true);
             btnIngresar.setText("Ingresando...");
         }
 
-        long t0 = System.nanoTime();
         Task<Usuario> loginTask = new Task<>() {
             @Override
             protected Usuario call() {
@@ -64,16 +77,12 @@ public class LoginController {
         loginTask.setOnSucceeded(e -> {
             restaurarBotonLogin();
             Usuario usuarioValido = loginTask.getValue();
-            if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
-                System.out.printf("[PERF] Validación de login completada en %.2f ms%n",
-                        (System.nanoTime() - t0) / 1_000_000.0);
-            }
             if (usuarioValido != null) {
                 SesionActual.getInstancia().setUsuarioLogueado(usuarioValido);
                 cargarPantallaPrincipal();
             } else {
                 lblError.setText("Usuario o contraseña incorrectos.");
-                lblError.setVisible(true);
+                UIHelper.mostrarVisible(lblError, true);
             }
         });
 
@@ -82,7 +91,7 @@ public class LoginController {
             Throwable ex = loginTask.getException();
             String msg = ex != null ? ex.getMessage() : "Error desconocido";
             lblError.setText("Error conectando a la BD: " + msg);
-            lblError.setVisible(true);
+            UIHelper.mostrarVisible(lblError, true);
         });
 
         Thread hiloLogin = new Thread(loginTask, "ares-login-task");
@@ -98,19 +107,14 @@ public class LoginController {
     }
 
     private void cargarPantallaPrincipal() {
-        long t0 = System.nanoTime();
         try {
             Parent root = FXMLLoader.load(getClass().getResource("/vistas/principal.fxml"));
             Stage stage = (Stage) txtUsuario.getScene().getWindow();
             stage.getScene().setRoot(root);
-            if (ConexionPostgresDatabase.DEBUG_TIEMPOS) {
-                System.out.printf("[PERF] Ventana principal (FXML) mostrada en %.2f ms%n",
-                        (System.nanoTime() - t0) / 1_000_000.0);
-            }
         } catch (Exception e) {
             Throwable causa = e.getCause() != null ? e.getCause() : e;
             lblError.setText("Error al cargar vista: " + causa.getMessage());
-            lblError.setVisible(true);
+            UIHelper.mostrarVisible(lblError, true);
             e.printStackTrace();
         }
     }

@@ -2,25 +2,25 @@ package com.uniajc.dao;
 
 import com.uniajc.config.ConexionPostgresDatabase;
 import com.uniajc.modelo.Transportadora;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-
 
 public class TransportadoraDAO implements BaseDAO<Transportadora> {
 
     private static final String SCHEMA = "ares.";
+    private static final String COLUMNAS = "id_transportadora, nombre, nit, telefono_contacto, direccion, tipo_servicio, activo";
 
     @Override
     public boolean insertar(Transportadora t) {
         String sql = "INSERT INTO " + SCHEMA + "transportadora (nombre, nit, telefono_contacto, direccion, tipo_servicio, activo) "
-                   + "VALUES (?, ?, ?, ?, ?, ?)";
+                   + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id_transportadora";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setString(1, t.getNombre());
             ps.setString(2, t.getNit());
@@ -29,13 +29,13 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
             ps.setString(5, t.getTipoServicio());
             ps.setBoolean(6, t.isActivo());
 
-            boolean insertado = ps.executeUpdate() > 0;
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                if (keys.next()) {
-                    t.setId(keys.getInt("id_transportadora"));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    t.setId(rs.getInt("id_transportadora"));
+                    return true;
                 }
             }
-            return insertado;
+            return false;
         } catch (SQLException e) {
             throw new RuntimeException("Error al insertar transportadora: " + e.getMessage(), e);
         }
@@ -64,21 +64,29 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
 
     @Override
     public boolean eliminar(int id) {
-        String sql = "DELETE FROM " + SCHEMA + "transportadora WHERE id_transportadora = ?";
+        return desactivar(id);
+    }
+
+    public boolean desactivar(int id) {
+        return cambiarEstadoActivo(id, false);
+    }
+
+    public boolean cambiarEstadoActivo(int id, boolean activo) {
+        String sql = "UPDATE " + SCHEMA + "transportadora SET activo = ? WHERE id_transportadora = ?";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
-            ps.setInt(1, id);
+            ps.setBoolean(1, activo);
+            ps.setInt(2, id);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            
-            throw new RuntimeException("Error al eliminar transportadora: " + e.getMessage(), e);
+            throw new RuntimeException("Error al cambiar estado de la transportadora: " + e.getMessage(), e);
         }
     }
 
     @Override
     public Transportadora buscarPorId(int id) {
-        String sql = "SELECT * FROM " + SCHEMA + "transportadora WHERE id_transportadora = ?";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "transportadora WHERE id_transportadora = ?";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -94,9 +102,8 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
         }
     }
 
-    
     public Transportadora buscarPorNombre(String nombre) {
-        String sql = "SELECT * FROM " + SCHEMA + "transportadora WHERE nombre = ?";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "transportadora WHERE nombre = ?";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -114,7 +121,7 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
 
     @Override
     public List<Transportadora> listarTodos() {
-        String sql = "SELECT * FROM " + SCHEMA + "transportadora ORDER BY id_transportadora ASC";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "transportadora ORDER BY id_transportadora ASC";
         List<Transportadora> lista = new ArrayList<>();
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -126,6 +133,17 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
             return lista;
         } catch (SQLException e) {
             throw new RuntimeException("Error al listar transportadoras: " + e.getMessage(), e);
+        }
+    }
+
+    public int contarActivas() {
+        String sql = "SELECT COUNT(*) FROM " + SCHEMA + "transportadora WHERE activo = TRUE";
+        try (Connection conn = ConexionPostgresDatabase.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            return rs.next() ? rs.getInt(1) : 0;
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al contar transportadoras activas: " + e.getMessage(), e);
         }
     }
 

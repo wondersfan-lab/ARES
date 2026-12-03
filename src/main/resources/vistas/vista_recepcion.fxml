@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import org.kordamp.ikonli.javafx.FontIcon?>
+
+<VBox spacing="16.0" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.RecepcionController">
+
+    <HBox alignment="CENTER_LEFT">
+        <VBox HBox.hgrow="ALWAYS" spacing="2">
+            <Label text="Recepción y Entrega de Paquetes" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
+            <Label text="Registro de mercancía entrante y confirmación con trazabilidad de quien reclama." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
+        </VBox>
+        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposRecepcion" />
+    </HBox>
+
+    <VBox spacing="10.0" styleClass="form-card">
+        <HBox alignment="CENTER_LEFT" spacing="12.0">
+            <Label text="Datos de Recepción" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
+            <Label fx:id="lblErrorRecepcion" text="" visible="false" managed="false" styleClass="texto-error" />
+        </HBox>
+
+        <HBox spacing="10.0" alignment="CENTER_LEFT">
+            <ComboBox fx:id="cmbRecepcionTransportadora" promptText="Transportadora" prefWidth="200.0" />
+            <TextField fx:id="txtRecepcionGuia" promptText="Número de Guía (ej. ML-2026-010)" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtRecepcionRemitente" promptText="Remitente / Tienda" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtRecepcionDestinatario" promptText="Destinatario" HBox.hgrow="ALWAYS" />
+        </HBox>
+
+        <HBox spacing="10.0" alignment="CENTER_LEFT">
+            <TextField fx:id="txtRecepcionTelefonoDest" promptText="Teléfono Destinatario" prefWidth="200.0" />
+            <TextField fx:id="txtRecepcionObservaciones" promptText="Observaciones" HBox.hgrow="ALWAYS" />
+            <Button text="Guardar Recepción" styleClass="btn-primary" onAction="#guardarRecepcion" />
+        </HBox>
+    </VBox>
+
+    <VBox spacing="10.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
+        <HBox alignment="CENTER_LEFT" spacing="10.0">
+            <Label text="LISTA DE RECEPCIONES" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
+            <Pane HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnExcelRecepcion" text=" Reporte Excel" styleClass="btn-success-outline" onAction="#abrirReporteExcel">
+                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
+            </Button>
+            <Button fx:id="btnEditarRecepcion" text="Cargar para Editar" styleClass="btn-info" onAction="#cargarRecepcionSeleccionada" />
+            <Button text=" Confirmar Entrega" styleClass="btn-success-outline" onAction="#entregarRecepcionSeleccionada">
+                <graphic><FontIcon iconLiteral="fas-check" iconSize="12" iconColor="#1ED760"/></graphic>
+            </Button>
+            <Button text=" Cancelar Recepción" styleClass="btn-warning" onAction="#cancelarRecepcionSeleccionada">
+                <graphic><FontIcon iconLiteral="fas-ban" iconSize="12" iconColor="#F59B23"/></graphic>
+            </Button>
+        </HBox>
+
+        <HBox alignment="CENTER_LEFT" spacing="10.0">
+            <TextField fx:id="txtBuscarRecepcion" promptText="Buscar por guía, remitente o destinatario..." HBox.hgrow="ALWAYS" onAction="#filtrarRecepciones" />
+            <DatePicker fx:id="dpRecepcionDesde" promptText="Desde" prefWidth="135.0" />
+            <DatePicker fx:id="dpRecepcionHasta" promptText="Hasta" prefWidth="135.0" />
+            <Button text=" Filtrar" styleClass="btn-info" onAction="#filtrarRecepciones">
+                <graphic><FontIcon iconLiteral="fas-search" iconSize="12" iconColor="#38BDF8"/></graphic>
+            </Button>
+            <Button text="Limpiar" styleClass="btn-secondary" onAction="#limpiarFiltroRecepciones" />
+        </HBox>
+
+        <TableView fx:id="tblRecepciones" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="colRecFecha" text="FECHA" prefWidth="95.0" />
+                <TableColumn fx:id="colRecGuia" text="GUÍA" prefWidth="125.0" />
+                <TableColumn fx:id="colRecTransportadora" text="TRANSPORTADORA" prefWidth="125.0" />
+                <TableColumn fx:id="colRecDestinatario" text="DESTINATARIO" prefWidth="150.0" />
+                <TableColumn fx:id="colRecTelefono" text="TELÉFONO" prefWidth="115.0" />
+                <TableColumn fx:id="colRecReceptor" text="ENTREGADO A" prefWidth="170.0" />
+                <TableColumn fx:id="colRecEstado" text="ESTADO" prefWidth="115.0" />
+            </columns>
+        </TableView>
+    </VBox>
+</VBox>

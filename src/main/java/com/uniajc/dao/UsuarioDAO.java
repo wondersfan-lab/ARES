@@ -2,41 +2,45 @@ package com.uniajc.dao;
 
 import com.uniajc.config.ConexionPostgresDatabase;
 import com.uniajc.modelo.Usuario;
+import org.mindrot.jbcrypt.BCrypt;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-
 
 public class UsuarioDAO implements BaseDAO<Usuario> {
 
     private static final String SCHEMA = "ares.";
+    private static final String COLUMNAS = "id_usuario, nombre, telefono, email, usuario, contrasena_hash, rol, activo";
 
     @Override
     public boolean insertar(Usuario u) {
-        String sql = "INSERT INTO " + SCHEMA + "usuario (nombre, telefono, email, usuario, contrasena, rol, activo) "
-                   + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO " + SCHEMA + "usuario (nombre, telefono, email, usuario, contrasena_hash, rol, activo) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id_usuario";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            String hash = asegurarHashBcrypt(u.getContrasenaHash());
+            u.setContrasenaHash(hash);
 
             ps.setString(1, u.getNombre());
             ps.setString(2, u.getTelefono());
             ps.setString(3, u.getEmail());
             ps.setString(4, u.getLogin());
-            ps.setString(5, u.getContrasena());
+            ps.setString(5, hash);
             ps.setString(6, u.getRol());
             ps.setBoolean(7, u.isActivo());
 
-            boolean insertado = ps.executeUpdate() > 0;
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                if (keys.next()) {
-                    u.setId(keys.getInt("id_usuario"));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    u.setId(rs.getInt("id_usuario"));
+                    return true;
                 }
             }
-            return insertado;
+            return false;
         } catch (SQLException e) {
             throw new RuntimeException("Error al insertar usuario: " + e.getMessage(), e);
         }
@@ -44,8 +48,13 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
 
     @Override
     public boolean actualizar(Usuario u) {
-        String sql = "UPDATE " + SCHEMA + "usuario SET nombre = ?, telefono = ?, email = ?, usuario = ?, "
-                   + "contrasena = ?, rol = ?, activo = ? WHERE id_usuario = ?";
+        boolean cambiarClave = u.getContrasenaHash() != null && !u.getContrasenaHash().isBlank();
+        String sql = cambiarClave
+                ? "UPDATE " + SCHEMA + "usuario SET nombre = ?, telefono = ?, email = ?, usuario = ?, "
+                  + "contrasena_hash = ?, rol = ?, activo = ? WHERE id_usuario = ?"
+                : "UPDATE " + SCHEMA + "usuario SET nombre = ?, telefono = ?, email = ?, usuario = ?, "
+                  + "rol = ?, activo = ? WHERE id_usuario = ?";
+
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -53,10 +62,19 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
             ps.setString(2, u.getTelefono());
             ps.setString(3, u.getEmail());
             ps.setString(4, u.getLogin());
-            ps.setString(5, u.getContrasena());
-            ps.setString(6, u.getRol());
-            ps.setBoolean(7, u.isActivo());
-            ps.setInt(8, u.getId());
+
+            if (cambiarClave) {
+                String hash = asegurarHashBcrypt(u.getContrasenaHash());
+                u.setContrasenaHash(hash);
+                ps.setString(5, hash);
+                ps.setString(6, u.getRol());
+                ps.setBoolean(7, u.isActivo());
+                ps.setInt(8, u.getId());
+            } else {
+                ps.setString(5, u.getRol());
+                ps.setBoolean(6, u.isActivo());
+                ps.setInt(7, u.getId());
+            }
 
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
@@ -66,21 +84,29 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
 
     @Override
     public boolean eliminar(int id) {
-        String sql = "DELETE FROM " + SCHEMA + "usuario WHERE id_usuario = ?";
+        return desactivar(id);
+    }
+
+    public boolean desactivar(int id) {
+        return cambiarEstadoActivo(id, false);
+    }
+
+    public boolean cambiarEstadoActivo(int id, boolean activo) {
+        String sql = "UPDATE " + SCHEMA + "usuario SET activo = ? WHERE id_usuario = ?";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
-            ps.setInt(1, id);
+            ps.setBoolean(1, activo);
+            ps.setInt(2, id);
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            // Falla (por llave foránea) si el usuario ya registró operaciones: en ese caso conviene desactivarlo.
-            throw new RuntimeException("Error al eliminar usuario: " + e.getMessage(), e);
+            throw new RuntimeException("Error al cambiar estado del usuario: " + e.getMessage(), e);
         }
     }
 
     @Override
     public Usuario buscarPorId(int id) {
-        String sql = "SELECT * FROM " + SCHEMA + "usuario WHERE id_usuario = ?";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "usuario WHERE id_usuario = ?";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -98,7 +124,7 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
 
     @Override
     public List<Usuario> listarTodos() {
-        String sql = "SELECT * FROM " + SCHEMA + "usuario ORDER BY id_usuario ASC";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "usuario ORDER BY id_usuario ASC";
         List<Usuario> lista = new ArrayList<>();
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -113,17 +139,21 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
         }
     }
 
-    
-    public Usuario autenticar(String login, String contrasena) {
-        String sql = "SELECT * FROM " + SCHEMA + "usuario WHERE usuario = ? AND contrasena = ? AND activo = TRUE";
+    public Usuario autenticar(String login, String contrasenaDigitada) {
+        if (login == null || login.isBlank() || contrasenaDigitada == null || contrasenaDigitada.isEmpty()) {
+            return null;
+        }
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "usuario WHERE usuario = ? AND activo = TRUE";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setString(1, login);
-            ps.setString(2, contrasena);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return mapearUsuario(rs);
+                    Usuario u = mapearUsuario(rs);
+                    if (verificarContrasena(contrasenaDigitada, u.getContrasenaHash())) {
+                        return u;
+                    }
                 }
             }
             return null;
@@ -132,7 +162,34 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
         }
     }
 
-   
+    public static String generarHash(String contrasenaPlana) {
+        if (contrasenaPlana == null || contrasenaPlana.isBlank()) {
+            throw new IllegalArgumentException("La contraseña no puede estar vacía");
+        }
+        return BCrypt.hashpw(contrasenaPlana, BCrypt.gensalt(10));
+    }
+
+    public static boolean verificarContrasena(String contrasenaDigitada, String hashAlmacenado) {
+        if (contrasenaDigitada == null || hashAlmacenado == null || hashAlmacenado.isBlank()) {
+            return false;
+        }
+        try {
+            return BCrypt.checkpw(contrasenaDigitada, hashAlmacenado);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private String asegurarHashBcrypt(String valor) {
+        if (valor == null || valor.isBlank()) {
+            throw new IllegalArgumentException("La contraseña no puede estar vacía");
+        }
+        if (valor.startsWith("$2a$") || valor.startsWith("$2b$") || valor.startsWith("$2y$")) {
+            return valor;
+        }
+        return generarHash(valor);
+    }
+
     private Usuario mapearUsuario(ResultSet rs) throws SQLException {
         Usuario u = new Usuario();
         u.setId(rs.getInt("id_usuario"));
@@ -140,7 +197,7 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
         u.setTelefono(rs.getString("telefono"));
         u.setEmail(rs.getString("email"));
         u.setLogin(rs.getString("usuario"));
-        u.setContrasena(rs.getString("contrasena"));
+        u.setContrasenaHash(rs.getString("contrasena_hash"));
         u.setRol(rs.getString("rol"));
         u.setActivo(rs.getBoolean("activo"));
         return u;

@@ -2,38 +2,38 @@ package com.uniajc.dao;
 
 import com.uniajc.config.ConexionPostgresDatabase;
 import com.uniajc.modelo.Paquete;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-
 
 public class PaqueteDAO implements BaseDAO<Paquete> {
 
     private static final String SCHEMA = "ares.";
+    private static final String COLUMNAS = "id_paquete, id_operacion, nombre_producto, descripcion, cantidad";
 
     @Override
     public boolean insertar(Paquete p) {
         String sql = "INSERT INTO " + SCHEMA + "paquete (id_operacion, nombre_producto, descripcion, cantidad) "
-                   + "VALUES (?, ?, ?, ?)";
+                   + "VALUES (?, ?, ?, ?) RETURNING id_paquete";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+             PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, p.getIdOperacion());
             ps.setString(2, p.getNombreProducto());
             ps.setString(3, p.getDescripcion());
             ps.setInt(4, p.getCantidad());
 
-            boolean insertado = ps.executeUpdate() > 0;
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                if (keys.next()) {
-                    p.setId(keys.getInt("id_paquete"));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    p.setId(rs.getInt("id_paquete"));
+                    return true;
                 }
             }
-            return insertado;
+            return false;
         } catch (SQLException e) {
             throw new RuntimeException("Error al insertar paquete: " + e.getMessage(), e);
         }
@@ -73,7 +73,7 @@ public class PaqueteDAO implements BaseDAO<Paquete> {
 
     @Override
     public Paquete buscarPorId(int id) {
-        String sql = "SELECT * FROM " + SCHEMA + "paquete WHERE id_paquete = ?";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "paquete WHERE id_paquete = ?";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -89,9 +89,8 @@ public class PaqueteDAO implements BaseDAO<Paquete> {
         }
     }
 
-    
     public List<Paquete> listarPorOperacion(int idOperacion) {
-        String sql = "SELECT * FROM " + SCHEMA + "paquete WHERE id_operacion = ? ORDER BY id_paquete ASC";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "paquete WHERE id_operacion = ? ORDER BY id_paquete ASC";
         List<Paquete> lista = new ArrayList<>();
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -110,7 +109,7 @@ public class PaqueteDAO implements BaseDAO<Paquete> {
 
     @Override
     public List<Paquete> listarTodos() {
-        String sql = "SELECT * FROM " + SCHEMA + "paquete ORDER BY id_paquete ASC";
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "paquete ORDER BY id_paquete ASC";
         List<Paquete> lista = new ArrayList<>();
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
