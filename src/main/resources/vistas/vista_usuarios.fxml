@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox spacing="18.0" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.UsuariosController">
+
+    <HBox alignment="CENTER_LEFT">
+        <VBox HBox.hgrow="ALWAYS" spacing="2">
+            <Label text="Gestión de Usuarios" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
+            <Label text="Administración de cuentas de acceso (ADMINISTRADOR y OPERADOR) con cifrado BCrypt." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
+        </VBox>
+        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposUsuario" />
+    </HBox>
+
+    <VBox spacing="10.0" styleClass="form-card">
+        <HBox alignment="CENTER_LEFT" spacing="12.0">
+            <Label text="Datos del Usuario" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
+            <Label fx:id="lblErrorUsuario" text="" visible="false" managed="false" styleClass="texto-error" />
+        </HBox>
+
+        <HBox spacing="10.0" alignment="CENTER_LEFT">
+            <TextField fx:id="txtUsuNombre" promptText="Nombre Completo" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtUsuLogin" promptText="Usuario (Login)" prefWidth="135.0" />
+            <PasswordField fx:id="txtUsuContrasena" promptText="Contraseña" prefWidth="155.0" />
+            <TextField fx:id="txtUsuTelefono" promptText="Teléfono" prefWidth="125.0" />
+            <TextField fx:id="txtUsuEmail" promptText="Email" HBox.hgrow="ALWAYS" />
+            <ComboBox fx:id="cmbUsuRol" promptText="Rol" prefWidth="145.0" />
+            <Button text="Guardar Usuario" styleClass="btn-primary" onAction="#guardarUsuario" />
+        </HBox>
+    </VBox>
+
+    <VBox spacing="12.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
+        <HBox alignment="CENTER_LEFT" spacing="10.0">
+            <Label text="USUARIOS DEL SISTEMA" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
+            <Pane HBox.hgrow="ALWAYS" />
+            <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarUsuarioSeleccionado" />
+            <Button text="Activar / Desactivar" styleClass="btn-warning" onAction="#cambiarEstadoUsuarioSeleccionado" />
+        </HBox>
+
+        <TableView fx:id="tblUsuarios" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="colUsuId" text="ID" prefWidth="55.0" />
+                <TableColumn fx:id="colUsuNombre" text="NOMBRE" prefWidth="190.0" />
+                <TableColumn fx:id="colUsuLogin" text="LOGIN" prefWidth="130.0" />
+                <TableColumn fx:id="colUsuTelefono" text="TELÉFONO" prefWidth="125.0" />
+                <TableColumn fx:id="colUsuEmail" text="EMAIL" prefWidth="195.0" />
+                <TableColumn fx:id="colUsuRol" text="ROL" prefWidth="135.0" />
+                <TableColumn fx:id="colUsuActivo" text="ESTADO" prefWidth="105.0" />
+            </columns>
+        </TableView>
+    </VBox>
+</VBox>

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import org.kordamp.ikonli.javafx.FontIcon?>
+
+<VBox spacing="20.0" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.DashboardController">
+
+    <HBox alignment="CENTER_LEFT" spacing="10.0">
+        <VBox HBox.hgrow="ALWAYS" spacing="2">
+            <HBox alignment="CENTER_LEFT" spacing="10">
+                <Label text="Centro de Control Operativo" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
+                <Label text="ARES Logistics" style="-fx-text-fill: #1DB954; -fx-font-size: 14px; -fx-font-weight: bold;" />
+            </HBox>
+            <Label text="Resumen en tiempo real conectado al esquema ares en PostgreSQL." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
+        </VBox>
+        <Button styleClass="btn-secondary" text=" Actualizar" onAction="#actualizarTodo">
+            <graphic><FontIcon iconLiteral="fas-sync-alt" iconSize="12" iconColor="WHITE"/></graphic>
+        </Button>
+        <Button styleClass="btn-info" text=" Nueva Recepción" onAction="#irANuevaRecepcion">
+            <graphic><FontIcon iconLiteral="fas-plus" iconSize="12" iconColor="#38BDF8"/></graphic>
+        </Button>
+        <Button styleClass="btn-primary" text=" Crear Nuevo Envío" onAction="#irANuevoEnvio">
+            <graphic><FontIcon iconLiteral="fas-plus" iconSize="12" iconColor="BLACK"/></graphic>
+        </Button>
+    </HBox>
+
+    <HBox spacing="15.0">
+        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
+            <VBox HBox.hgrow="ALWAYS" spacing="5">
+                <Label styleClass="kpi-title" text="OPERACIONES ACTIVAS" />
+                <Label fx:id="lblOperacionesActivas" styleClass="kpi-value" text="0" />
+                <Label text="En estado REGISTRADO" style="-fx-text-fill: #38BDF8; -fx-font-size: 11px;" />
+            </VBox>
+            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #10233A;">
+                <FontIcon iconLiteral="fas-truck-moving" iconSize="20" iconColor="#0EA5E9"/>
+            </VBox>
+        </HBox>
+
+        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
+            <VBox HBox.hgrow="ALWAYS" spacing="5">
+                <Label styleClass="kpi-title" text="PAQUETES EN BODEGA" />
+                <Label fx:id="lblTotalPaquetes" styleClass="kpi-value" text="0" />
+                <Label text="Ítems registrados" style="-fx-text-fill: #F59B23; -fx-font-size: 11px;" />
+            </VBox>
+            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #33240A;">
+                <FontIcon iconLiteral="fas-pallet" iconSize="20" iconColor="#F59B23"/>
+            </VBox>
+        </HBox>
+
+        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
+            <VBox HBox.hgrow="ALWAYS" spacing="5">
+                <Label styleClass="kpi-title" text="TRANSPORTADORAS" />
+                <Label fx:id="lblTotalTransportadoras" styleClass="kpi-value" text="0 Activas" style="-fx-font-size: 22px;" />
+                <Label text="Operadores activos" style="-fx-text-fill: #727272; -fx-font-size: 11px;" />
+            </VBox>
+            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #10233A;">
+                <FontIcon iconLiteral="fas-handshake" iconSize="20" iconColor="#0EA5E9"/>
+            </VBox>
+        </HBox>
+
+        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
+            <VBox HBox.hgrow="ALWAYS" spacing="5">
+                <Label styleClass="kpi-title" text="INGRESOS TOTALES" />
+                <Label fx:id="lblIngresosTotales" styleClass="kpi-value" text="0" style="-fx-text-fill: #1DB954; -fx-font-size: 22px;" />
+                <Label text="Ingresos acumulados" style="-fx-text-fill: #1DB954; -fx-font-size: 11px;" />
+            </VBox>
+            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #0F2E1B;">
+                <FontIcon iconLiteral="fas-check-circle" iconSize="20" iconColor="#1DB954"/>
+            </VBox>
+        </HBox>
+    </HBox>
+
+    <VBox spacing="12" VBox.vgrow="ALWAYS" styleClass="panel-card">
+        <HBox alignment="CENTER_LEFT" spacing="10">
+            <FontIcon iconLiteral="fas-list-alt" iconSize="14" iconColor="#1DB954"/>
+            <Label text="HISTORIAL DE OPERACIONES" style="-fx-text-fill: white; -fx-font-size: 12px; -fx-font-weight: bold;" />
+            <Pane HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnReporteExcel" text=" Reporte Excel" styleClass="btn-success-outline" onAction="#abrirReporteExcel">
+                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
+            </Button>
+            <Button text=" Confirmar Entrega" styleClass="btn-success-outline" onAction="#entregarSeleccionada">
+                <graphic><FontIcon iconLiteral="fas-check" iconSize="12" iconColor="#1ED760"/></graphic>
+            </Button>
+            <Button text=" Cancelar Operación" styleClass="btn-warning" onAction="#cancelarSeleccionada">
+                <graphic><FontIcon iconLiteral="fas-ban" iconSize="12" iconColor="#F59B23"/></graphic>
+            </Button>
+        </HBox>
+
+        <HBox alignment="CENTER_LEFT" spacing="10">
+            <TextField fx:id="txtBuscarGuia" promptText="Buscar por guía, remitente o destinatario..." HBox.hgrow="ALWAYS" onAction="#aplicarFiltros" />
+            <DatePicker fx:id="dpFechaDesde" promptText="Desde" prefWidth="135.0" />
+            <DatePicker fx:id="dpFechaHasta" promptText="Hasta" prefWidth="135.0" />
+            <ComboBox fx:id="cmbFiltroTipo" prefWidth="125.0" />
+            <ComboBox fx:id="cmbFiltroEstado" prefWidth="135.0" />
+            <Button text=" Filtrar" styleClass="btn-info" onAction="#aplicarFiltros">
+                <graphic><FontIcon iconLiteral="fas-search" iconSize="12" iconColor="#38BDF8"/></graphic>
+            </Button>
+            <Button text="Limpiar" styleClass="btn-secondary" onAction="#limpiarFiltros" />
+        </HBox>
+
+        <TableView fx:id="tblOperaciones" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="colFecha" text="FECHA" prefWidth="95.0" />
+                <TableColumn fx:id="colGuia" text="GUÍA" prefWidth="125.0" />
+                <TableColumn fx:id="colTransportadora" text="TRANSPORTADORA" prefWidth="130.0" />
+                <TableColumn fx:id="colTipo" text="TIPO" prefWidth="95.0" />
+                <TableColumn fx:id="colRemitente" text="REMITENTE" prefWidth="145.0" />
+                <TableColumn fx:id="colDestinatario" text="DESTINATARIO" prefWidth="145.0" />
+                <TableColumn fx:id="colEstado" text="ESTADO" prefWidth="115.0" />
+                <TableColumn fx:id="colCostoTotal" text="COSTO TOTAL" prefWidth="110.0" />
+            </columns>
+        </TableView>
+    </VBox>
+</VBox>

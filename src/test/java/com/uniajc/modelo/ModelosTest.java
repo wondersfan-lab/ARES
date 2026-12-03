@@ -1,17 +1,20 @@
 package com.uniajc.modelo;
 
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.uniajc.dao.UsuarioDAO;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModelosTest {
 
@@ -56,7 +59,7 @@ class ModelosTest {
             BigDecimal peso = new BigDecimal("2.50");
             BigDecimal costo = new BigDecimal("18000.00");
             Operacion operacion = new Operacion(
-                    1, 2, 3, Operacion.ENVIO, "GUIA-001", fecha, hora,
+                    1, 2, 3, Operacion.ENVIO, "ENV-2026-001", fecha, hora,
                     Operacion.REGISTRADO, "Ana", "Luis", peso, costo, "Frágil");
 
             assertAll(
@@ -64,7 +67,7 @@ class ModelosTest {
                     () -> assertEquals(2, operacion.getIdTransportadora()),
                     () -> assertEquals(3, operacion.getIdUsuario()),
                     () -> assertEquals(Operacion.ENVIO, operacion.getTipo()),
-                    () -> assertEquals("GUIA-001", operacion.getGuia()),
+                    () -> assertEquals("ENV-2026-001", operacion.getGuia()),
                     () -> assertEquals(fecha, operacion.getFecha()),
                     () -> assertEquals(hora, operacion.getHora()),
                     () -> assertEquals(Operacion.REGISTRADO, operacion.getEstado()),
@@ -83,6 +86,8 @@ class ModelosTest {
 
             assertAll(
                     () -> assertEquals(Operacion.REGISTRADO, operacion.getEstado()),
+                    () -> assertTrue(operacion.estaActiva()),
+                    () -> assertTrue(operacion.puedeCambiarEstado()),
                     () -> assertTrue(
                             operacion.getFecha().equals(fechaAntesDeCrear)
                                     || operacion.getFecha().equals(fechaDespuesDeCrear)),
@@ -91,58 +96,45 @@ class ModelosTest {
         }
 
         @Test
-        void settersActualizanTodosLosDatos() {
+        void marcarEntregadoRegistraTrazabilidadYBloqueaCambiosPosteriores() {
             Operacion operacion = new Operacion();
-            LocalDate fecha = LocalDate.of(2026, 6, 1);
-            LocalTime hora = LocalTime.of(9, 45);
-            BigDecimal peso = new BigDecimal("1.25");
-            BigDecimal costo = new BigDecimal("9500");
-
-            operacion.setId(10);
-            operacion.setIdTransportadora(20);
-            operacion.setIdUsuario(30);
             operacion.setTipo(Operacion.RECEPCION);
-            operacion.setGuia("GUIA-XYZ");
-            operacion.setFecha(fecha);
-            operacion.setHora(hora);
-            operacion.setEstado(Operacion.ENTREGADO);
-            operacion.setRemitente("Carlos");
-            operacion.setDestinatario("Marta");
-            operacion.setPeso(peso);
-            operacion.setCosto(costo);
-            operacion.setObservaciones("Entregar en portería");
+            operacion.setGuia("ML-2026-001");
+            operacion.setDestinatario("Juan Torres");
+            operacion.setTelefonoDestinatario("3018893312");
+
+            operacion.marcarEntregado("Juan Torres", "1144123456", 2);
 
             assertAll(
-                    () -> assertEquals(10, operacion.getId()),
-                    () -> assertEquals(20, operacion.getIdTransportadora()),
-                    () -> assertEquals(30, operacion.getIdUsuario()),
-                    () -> assertEquals(Operacion.RECEPCION, operacion.getTipo()),
-                    () -> assertEquals("GUIA-XYZ", operacion.getGuia()),
-                    () -> assertEquals(fecha, operacion.getFecha()),
-                    () -> assertEquals(hora, operacion.getHora()),
                     () -> assertEquals(Operacion.ENTREGADO, operacion.getEstado()),
-                    () -> assertEquals("Carlos", operacion.getRemitente()),
-                    () -> assertEquals("Marta", operacion.getDestinatario()),
-                    () -> assertEquals(peso, operacion.getPeso()),
-                    () -> assertEquals(costo, operacion.getCosto()),
-                    () -> assertEquals("Entregar en portería", operacion.getObservaciones()));
+                    () -> assertFalse(operacion.estaActiva()),
+                    () -> assertFalse(operacion.puedeCambiarEstado()),
+                    () -> assertEquals("Juan Torres", operacion.getNombreReceptor()),
+                    () -> assertEquals("1144123456", operacion.getDocumentoReceptor()),
+                    () -> assertEquals(2, operacion.getIdUsuarioEntrega()),
+                    () -> assertNotNull(operacion.getFechaHoraEntrega()));
+
+            assertThrows(IllegalStateException.class, operacion::cancelar);
         }
 
         @Test
-        void toStringIncluyeInformacionPrincipal() {
+        void operacionCanceladaNoPuedePasarAEntregado() {
             Operacion operacion = new Operacion();
-            operacion.setId(5);
+            operacion.cancelar();
+
+            assertEquals(Operacion.CANCELADO, operacion.getEstado());
+            assertThrows(IllegalStateException.class,
+                    () -> operacion.marcarEntregado("Carlos", "123456", 1));
+        }
+
+        @Test
+        void toStringIncluyeGuiaYDestinatario() {
+            Operacion operacion = new Operacion();
             operacion.setTipo(Operacion.ENVIO);
-            operacion.setGuia("GUIA-005");
-            operacion.setEstado(Operacion.CANCELADO);
+            operacion.setGuia("ENV-2026-005");
+            operacion.setDestinatario("Laura Vega");
 
-            String resultado = operacion.toString();
-
-            assertAll(
-                    () -> assertTrue(resultado.contains("id=5")),
-                    () -> assertTrue(resultado.contains("tipo='ENVIO'")),
-                    () -> assertTrue(resultado.contains("guia='GUIA-005'")),
-                    () -> assertTrue(resultado.contains("estado='CANCELADO'")));
+            assertEquals("Guía ENV-2026-005 - (Laura Vega)", operacion.toString());
         }
     }
 
@@ -150,39 +142,34 @@ class ModelosTest {
     class TarifaTest {
 
         @Test
-        void constructorCompletoGuardaTodosLosDatos() {
-            BigDecimal pesoMin = new BigDecimal("0.50");
+        void constructorCompletoGuardaTodosLosDatosYValidaRango() {
+            BigDecimal pesoMin = new BigDecimal("1.00");
             BigDecimal pesoMax = new BigDecimal("5.00");
             BigDecimal valor = new BigDecimal("12000.00");
-            Tarifa tarifa = new Tarifa(6, 9, pesoMin, pesoMax, valor);
+            Tarifa tarifa = new Tarifa(6, 2, pesoMin, pesoMax, valor);
 
             assertAll(
                     () -> assertEquals(6, tarifa.getId()),
-                    () -> assertEquals(9, tarifa.getIdTransportadora()),
+                    () -> assertEquals(2, tarifa.getIdTransportadora()),
                     () -> assertEquals(pesoMin, tarifa.getPesoMin()),
                     () -> assertEquals(pesoMax, tarifa.getPesoMax()),
-                    () -> assertEquals(valor, tarifa.getValor()));
+                    () -> assertEquals(valor, tarifa.getValor()),
+                    () -> assertTrue(tarifa.esRangoValido()),
+                    () -> assertFalse(tarifa.aplicaParaPeso(new BigDecimal("1.00"))),
+                    () -> assertTrue(tarifa.aplicaParaPeso(new BigDecimal("4.50"))),
+                    () -> assertTrue(tarifa.aplicaParaPeso(new BigDecimal("5.00"))));
         }
 
         @Test
-        void settersActualizanTodosLosDatos() {
-            Tarifa tarifa = new Tarifa();
-            BigDecimal pesoMin = new BigDecimal("1");
-            BigDecimal pesoMax = new BigDecimal("10");
-            BigDecimal valor = new BigDecimal("25000");
+        void detectaSolapamientoEntreRangosDeMismaTransportadora() {
+            Tarifa t1 = new Tarifa(1, 2, new BigDecimal("1"), new BigDecimal("5"), new BigDecimal("12000"));
+            Tarifa tContigua = new Tarifa(2, 2, new BigDecimal("5"), new BigDecimal("10"), new BigDecimal("18000"));
+            Tarifa tSolapada = new Tarifa(3, 2, new BigDecimal("3"), new BigDecimal("8"), new BigDecimal("15000"));
+            Tarifa tOtraTrans = new Tarifa(4, 3, new BigDecimal("3"), new BigDecimal("8"), new BigDecimal("15000"));
 
-            tarifa.setId(2);
-            tarifa.setIdTransportadora(3);
-            tarifa.setPesoMin(pesoMin);
-            tarifa.setPesoMax(pesoMax);
-            tarifa.setValor(valor);
-
-            assertAll(
-                    () -> assertEquals(2, tarifa.getId()),
-                    () -> assertEquals(3, tarifa.getIdTransportadora()),
-                    () -> assertEquals(pesoMin, tarifa.getPesoMin()),
-                    () -> assertEquals(pesoMax, tarifa.getPesoMax()),
-                    () -> assertEquals(valor, tarifa.getValor()));
+            assertFalse(t1.seSolapaCon(tContigua));
+            assertTrue(t1.seSolapaCon(tSolapada));
+            assertFalse(t1.seSolapaCon(tOtraTrans));
         }
     }
 
@@ -190,19 +177,21 @@ class ModelosTest {
     class TransportadoraTest {
 
         @Test
-        void constructorCompletoGuardaTodosLosDatos() {
+        void constructorCompletoYComportamientoDeServicio() {
             Transportadora transportadora = new Transportadora(
-                    1, "Envíos ARES", "900123456", "6011234567",
-                    "Calle 10 # 20-30", Transportadora.SERVICIO_ENVIO, false);
+                    1, "Envía", "800222333-2", "6025550202",
+                    "Av. 3N # 45-20", Transportadora.SERVICIO_ENVIO, true);
 
             assertAll(
                     () -> assertEquals(1, transportadora.getId()),
-                    () -> assertEquals("Envíos ARES", transportadora.getNombre()),
-                    () -> assertEquals("900123456", transportadora.getNit()),
-                    () -> assertEquals("6011234567", transportadora.getTelefonoContacto()),
-                    () -> assertEquals("Calle 10 # 20-30", transportadora.getDireccion()),
-                    () -> assertEquals(Transportadora.SERVICIO_ENVIO, transportadora.getTipoServicio()),
-                    () -> assertFalse(transportadora.isActivo()));
+                    () -> assertEquals("Envía", transportadora.getNombre()),
+                    () -> assertTrue(transportadora.soportaEnvios()),
+                    () -> assertFalse(transportadora.soportaRecepciones()),
+                    () -> assertEquals("Envía", transportadora.toString()));
+
+            transportadora.desactivar();
+            assertFalse(transportadora.isActivo());
+            assertFalse(transportadora.soportaEnvios());
         }
 
         @Test
@@ -211,40 +200,9 @@ class ModelosTest {
 
             assertAll(
                     () -> assertEquals(Transportadora.SERVICIO_AMBOS, transportadora.getTipoServicio()),
-                    () -> assertTrue(transportadora.isActivo()));
-        }
-
-        @Test
-        void settersActualizanTodosLosDatos() {
-            Transportadora transportadora = new Transportadora();
-
-            transportadora.setId(4);
-            transportadora.setNombre("Mensajería Central");
-            transportadora.setNit("800555111");
-            transportadora.setTelefonoContacto("3005551111");
-            transportadora.setDireccion("Carrera 7 # 8-9");
-            transportadora.setTipoServicio(Transportadora.SERVICIO_RECEPCION);
-            transportadora.setActivo(false);
-
-            assertAll(
-                    () -> assertEquals(4, transportadora.getId()),
-                    () -> assertEquals("Mensajería Central", transportadora.getNombre()),
-                    () -> assertEquals("800555111", transportadora.getNit()),
-                    () -> assertEquals("3005551111", transportadora.getTelefonoContacto()),
-                    () -> assertEquals("Carrera 7 # 8-9", transportadora.getDireccion()),
-                    () -> assertEquals(Transportadora.SERVICIO_RECEPCION, transportadora.getTipoServicio()),
-                    () -> assertFalse(transportadora.isActivo()));
-        }
-
-        @Test
-        void toStringIncluyeNombreYTipoDeServicio() {
-            Transportadora transportadora = new Transportadora(
-                    3, "Operador Norte", "900111222", "3001112222",
-                    "Calle 1", Transportadora.SERVICIO_AMBOS, true);
-
-            assertEquals(
-                    "Transportadora{id=3, nombre='Operador Norte', servicio='AMBOS'}",
-                    transportadora.toString());
+                    () -> assertTrue(transportadora.isActivo()),
+                    () -> assertTrue(transportadora.soportaEnvios()),
+                    () -> assertTrue(transportadora.soportaRecepciones()));
         }
     }
 
@@ -252,51 +210,34 @@ class ModelosTest {
     class UsuarioTest {
 
         @Test
-        void constructorCompletoGuardaDatosPropiosYHeredados() {
+        void constructorCompletoRolesYBajaLogica() {
             Usuario usuario = new Usuario(
                     7, "Sofía Gómez", "3004445566", "sofia@example.com",
-                    "sgomez", "clave-prueba", Usuario.ADMINISTRADOR, false);
+                    "sgomez", "hash-prueba", Usuario.ADMINISTRADOR, true);
 
             assertAll(
                     () -> assertEquals(7, usuario.getId()),
                     () -> assertEquals("Sofía Gómez", usuario.getNombre()),
-                    () -> assertEquals("3004445566", usuario.getTelefono()),
-                    () -> assertEquals("sofia@example.com", usuario.getEmail()),
                     () -> assertEquals("sgomez", usuario.getLogin()),
-                    () -> assertEquals("clave-prueba", usuario.getContrasena()),
-                    () -> assertEquals(Usuario.ADMINISTRADOR, usuario.getRol()),
-                    () -> assertFalse(usuario.isActivo()));
-        }
+                    () -> assertEquals("hash-prueba", usuario.getContrasenaHash()),
+                    () -> assertTrue(usuario.esAdministrador()),
+                    () -> assertFalse(usuario.esOperador()),
+                    () -> assertTrue(usuario.isActivo()));
 
-        @Test
-        void constructorVacioIniciaActivo() {
-            Usuario usuario = new Usuario();
-
+            usuario.desactivar();
+            assertFalse(usuario.isActivo());
+            usuario.activar();
             assertTrue(usuario.isActivo());
         }
 
         @Test
-        void settersActualizanDatosPropiosYHeredados() {
-            Usuario usuario = new Usuario();
+        void bcryptGeneraYVerificaContrasenaCorrectamente() {
+            String hash = UsuarioDAO.generarHash("admin123");
 
-            usuario.setId(12);
-            usuario.setNombre("Diego Ruiz");
-            usuario.setTelefono("3112223344");
-            usuario.setEmail("diego@example.com");
-            usuario.setLogin("druiz");
-            usuario.setContrasena("otra-clave");
-            usuario.setRol(Usuario.OPERADOR);
-            usuario.setActivo(false);
-
-            assertAll(
-                    () -> assertEquals(12, usuario.getId()),
-                    () -> assertEquals("Diego Ruiz", usuario.getNombre()),
-                    () -> assertEquals("3112223344", usuario.getTelefono()),
-                    () -> assertEquals("diego@example.com", usuario.getEmail()),
-                    () -> assertEquals("druiz", usuario.getLogin()),
-                    () -> assertEquals("otra-clave", usuario.getContrasena()),
-                    () -> assertEquals(Usuario.OPERADOR, usuario.getRol()),
-                    () -> assertFalse(usuario.isActivo()));
+            assertNotEquals("admin123", hash);
+            assertTrue(hash.startsWith("$2a$"));
+            assertTrue(UsuarioDAO.verificarContrasena("admin123", hash));
+            assertFalse(UsuarioDAO.verificarContrasena("claveIncorrecta", hash));
         }
 
         @Test

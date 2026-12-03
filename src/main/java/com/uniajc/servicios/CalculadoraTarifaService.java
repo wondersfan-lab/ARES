@@ -10,25 +10,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Servicio de dominio para el cálculo de tarifas de envío:
- * - Peso volumétrico = (largo * ancho * alto en cm) / factor (por defecto 5000).
- * - Peso facturable = mayor(pesoReal, pesoVolumetrico) redondeado hacia arriba al siguiente bloque (0,5 kg).
- * - Flete según rango real de Tarifa (pesoFacturable > pesoMin y pesoFacturable <= pesoMax).
- * - Seguro y manejo fijo (2.500 COP) sumado al total.
- */
 public class CalculadoraTarifaService {
 
-    /**
-     * Factor volumétrico estándar en mensajería (cm³ por kg).
-     * Nota: Cada transportadora puede manejar un factor distinto (ej. 4000, 5000 o 6000).
-     */
     public static final BigDecimal FACTOR_VOLUMETRICO_DEFAULT = new BigDecimal("5000");
-
-    /** Bloque comercial de redondeo hacia arriba en kilogramos (por defecto 0,5 kg). */
     public static final BigDecimal BLOQUE_PESO_KG = new BigDecimal("0.5");
-
-    /** Valor fijo de seguro y manejo en pesos colombianos (COP). */
     public static final BigDecimal SEGURO_MANEJO = new BigDecimal("2500");
 
     public static final String MSG_SIN_TARIFA = "Esta transportadora no tiene tarifa para ese peso";
@@ -81,10 +66,6 @@ public class CalculadoraTarifaService {
         public Tarifa getTarifaAplicada() { return tarifaAplicada; }
     }
 
-    /**
-     * Calcula el peso volumétrico: (largo * ancho * alto) / factor.
-     * Si las tres dimensiones son null, devuelve 0 (dimensiones opcionales vacías).
-     */
     public BigDecimal calcularPesoVolumetrico(BigDecimal largoCm, BigDecimal anchoCm, BigDecimal altoCm) {
         if (largoCm == null && anchoCm == null && altoCm == null) {
             return BigDecimal.ZERO;
@@ -101,10 +82,6 @@ public class CalculadoraTarifaService {
         return limpiarEscala(volumen.divide(factorVolumetrico, 4, RoundingMode.HALF_UP));
     }
 
-    /**
-     * Redondea un peso hacia arriba al siguiente bloque comercial (por defecto 0,5 kg).
-     * Ejemplos: 1,2 -> 1,5; 1,5 -> 1,5; 0,3 -> 0,5.
-     */
     public BigDecimal redondearABloqueComercial(BigDecimal pesoKg) {
         if (pesoKg == null || pesoKg.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException(ParserPeso.MSG_MINIMO);
@@ -113,10 +90,6 @@ public class CalculadoraTarifaService {
         return limpiarEscala(cantidadBloques.multiply(bloquePesoKg));
     }
 
-    /**
-     * Calcula el peso facturable como el mayor entre el peso real y el peso volumétrico,
-     * redondeado hacia arriba al bloque comercial configurado.
-     */
     public BigDecimal calcularPesoFacturable(BigDecimal pesoRealKg,
                                              BigDecimal largoCm,
                                              BigDecimal anchoCm,
@@ -129,10 +102,6 @@ public class CalculadoraTarifaService {
         return redondearABloqueComercial(mayor);
     }
 
-    /**
-     * Busca la tarifa correspondiente al peso facturable usando la misma regla de TarifaDAO:
-     * pesoFacturable > pesoMin y pesoFacturable <= pesoMax, ordenada por pesoMin ascendente.
-     */
     public Tarifa buscarTarifaEnLista(List<Tarifa> tarifas, BigDecimal pesoFacturableKg) {
         if (tarifas == null || tarifas.isEmpty() || pesoFacturableKg == null) {
             return null;
@@ -145,9 +114,6 @@ public class CalculadoraTarifaService {
                 .orElse(null);
     }
 
-    /**
-     * Calcula la tarifa completa (peso facturable, flete, seguro y costo total en COP).
-     */
     public ResultadoCalculoTarifa calcular(BigDecimal pesoRealKg,
                                            BigDecimal largoCm,
                                            BigDecimal anchoCm,
@@ -159,12 +125,17 @@ public class CalculadoraTarifaService {
         BigDecimal pesoVol = calcularPesoVolumetrico(largoCm, anchoCm, altoCm);
         BigDecimal pesoFacturable = redondearABloqueComercial(pesoRealKg.max(pesoVol));
 
-        Tarifa tarifa = buscarTarifaEnLista(tarifasTransportadora, pesoFacturable);
-        if (tarifa == null) {
+        if (pesoFacturable.compareTo(ParserPeso.PESO_MAXIMO_KG_DEFAULT) > 0) {
+            throw new IllegalArgumentException("El peso facturable excede el límite de "
+                    + ParserPeso.formatearKg(ParserPeso.PESO_MAXIMO_KG_DEFAULT) + " kg");
+        }
+
+        Tarifa tarifaFinal = buscarTarifaEnLista(tarifasTransportadora, pesoFacturable);
+        if (tarifaFinal == null) {
             throw new IllegalArgumentException(MSG_SIN_TARIFA);
         }
 
-        BigDecimal flete = tarifa.getValor().setScale(0, RoundingMode.HALF_UP);
+        BigDecimal flete = tarifaFinal.getValor().setScale(0, RoundingMode.HALF_UP);
         BigDecimal seguro = seguroManejo.setScale(0, RoundingMode.HALF_UP);
         BigDecimal total = flete.add(seguro).setScale(0, RoundingMode.HALF_UP);
 
@@ -175,13 +146,10 @@ public class CalculadoraTarifaService {
                 flete,
                 seguro,
                 total,
-                tarifa
+                tarifaFinal
         );
     }
 
-    /**
-     * Método único para formatear dinero en pesos colombianos (es-CO): "$ 25.250".
-     */
     public static String formatearDinero(BigDecimal valor) {
         if (valor == null) {
             return "$ 0";
@@ -194,10 +162,6 @@ public class CalculadoraTarifaService {
         return "$ " + df.format(redondeado);
     }
 
-    /**
-     * Genera la línea de desglose para mostrar debajo del costo total:
-     * "Peso facturable: 1,5 kg | Flete: $ 9.750 | Seguro: $ 2.500 | Total: $ 12.250"
-     */
     public static String formatearResumenDesglose(ResultadoCalculoTarifa res) {
         if (res == null) {
             return "";

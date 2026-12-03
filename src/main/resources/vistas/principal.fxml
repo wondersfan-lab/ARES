@@ -6,9 +6,8 @@
 
 <BorderPane prefHeight="820.0" prefWidth="1280.0" stylesheets="@estilos.css" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.PrincipalController">
 
-    <!-- TOP: Barra de Título -->
     <top>
-        <HBox fx:id="barraTitulo" alignment="CENTER_LEFT" spacing="15.0" styleClass="top-bar">
+        <HBox fx:id="barraTitulo" alignment="CENTER_LEFT" spacing="12.0" styleClass="top-bar">
             <HBox alignment="CENTER" style="-fx-background-color: -ares-green-main; -fx-background-radius: 6; -fx-padding: 4 6;">
                 <FontIcon iconLiteral="fas-box" iconSize="14" iconColor="BLACK"/>
             </HBox>
@@ -17,24 +16,32 @@
 
             <Pane HBox.hgrow="ALWAYS" />
 
-            <Label text="● PostgreSQL (Neon Cloud: neondb)" style="-fx-text-fill: #1DB954; -fx-background-color: #0F2E1B; -fx-padding: 5 15; -fx-background-radius: 500; -fx-font-size: 12px; -fx-font-weight: bold;" />
+            <HBox alignment="CENTER" spacing="6.0" style="-fx-background-color: #0F2E1B; -fx-padding: 5 14; -fx-background-radius: 500;">
+                <FontIcon iconLiteral="fas-database" iconSize="11" iconColor="#1DB954"/>
+                <Label text="PostgreSQL (Neon Cloud)" style="-fx-text-fill: #1DB954; -fx-font-size: 12px; -fx-font-weight: bold;" />
+            </HBox>
 
             <Pane HBox.hgrow="ALWAYS" />
 
-            <HBox spacing="5.0">
-                <Button onAction="#minimizarVentana" styleClass="btn-window" text="—" />
-                <Button onAction="#cerrarAplicacion" styleClass="btn-window, btn-close" text="X" />
+            <HBox spacing="4.0" alignment="CENTER">
+                <Button onAction="#minimizarVentana" styleClass="btn-window">
+                    <graphic><FontIcon iconLiteral="fas-minus" iconSize="12" iconColor="#B3B3B3"/></graphic>
+                </Button>
+                <Button onAction="#alternarMaximizarVentana" styleClass="btn-window">
+                    <graphic><FontIcon iconLiteral="fas-expand" iconSize="12" iconColor="#B3B3B3"/></graphic>
+                </Button>
+                <Button onAction="#cerrarAplicacion" styleClass="btn-window, btn-close">
+                    <graphic><FontIcon iconLiteral="fas-times" iconSize="13" iconColor="#FFFFFF"/></graphic>
+                </Button>
             </HBox>
         </HBox>
     </top>
 
-    <!-- LEFT: Menú Lateral -->
     <left>
-        <VBox spacing="10.0" styleClass="sidebar" prefWidth="260.0" BorderPane.alignment="CENTER">
-            <padding><Insets top="20.0" right="15.0" bottom="20.0" left="15.0"/></padding>
+        <VBox spacing="10.0" styleClass="sidebar" prefWidth="250.0" BorderPane.alignment="CENTER">
+            <padding><Insets top="20.0" right="14.0" bottom="20.0" left="14.0"/></padding>
 
-            <!-- Perfil Usuario -->
-            <HBox alignment="CENTER_LEFT" spacing="12.0" style="-fx-background-color: transparent; -fx-padding: 0 0 10 0;">
+            <HBox alignment="CENTER_LEFT" spacing="12.0" style="-fx-padding: 0 0 10 0;">
                 <VBox fx:id="boxAvatar" alignment="CENTER" style="-fx-background-color: #1DB954; -fx-background-radius: 500; -fx-min-width: 40; -fx-min-height: 40;">
                     <Label fx:id="lblInicialesUsuario" text="--" style="-fx-text-fill: black; -fx-font-weight: bold; -fx-font-size: 14px;" />
                 </VBox>
@@ -83,392 +90,27 @@
         </VBox>
     </left>
 
-    <!-- CENTER: Contenedor Principal -->
     <center>
         <ScrollPane fitToWidth="true" fitToHeight="true" style="-fx-background: transparent; -fx-border-color: transparent;">
-            <StackPane fx:id="stackPantallas" style="-fx-background-color: transparent; -fx-padding: 25 30;">
-
-                <!-- =====================================================
-                     1. PANEL PRINCIPAL
-                     ===================================================== -->
-                <VBox fx:id="vistaPrincipal" spacing="22.0">
-
-                    <HBox alignment="CENTER_LEFT" spacing="10.0">
-                        <VBox HBox.hgrow="ALWAYS" spacing="2">
-                            <HBox alignment="CENTER_LEFT" spacing="10">
-                                <Label text="Centro de Control Operativo" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
-                                <Label text="{ARES Logistics}" style="-fx-text-fill: #1DB954; -fx-font-size: 14px; -fx-font-weight: bold;" />
-                            </HBox>
-                            <Label text="Resumen en tiempo real conectado al esquema ares en PostgreSQL." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
-                        </VBox>
-                        <Button styleClass="btn-secondary" text="↻ Actualizar Todo" onAction="#cargarDatosDesdeDAO" />
-                        <Button styleClass="btn-info" text="+ Nueva Recepción" onAction="#mostrarVistaRecepcion" />
-                        <Button styleClass="btn-primary" text="+ Crear Nuevo Envío" onAction="#mostrarVistaEnvios" />
-                    </HBox>
-
-                    <!-- KPIs -->
-                    <HBox spacing="15.0">
-                        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
-                            <VBox HBox.hgrow="ALWAYS" spacing="5">
-                                <Label styleClass="kpi-title" text="OPERACIONES REGISTRADAS" />
-                                <Label fx:id="lblTotalEnviosHoy" styleClass="kpi-value" text="0" />
-                                <Label text="↗ Envíos y recepciones" style="-fx-text-fill: #1DB954; -fx-font-size: 11px;" />
-                            </VBox>
-                            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #10233A;">
-                                <FontIcon iconLiteral="fas-truck-moving" iconSize="20" iconColor="#0EA5E9"/>
-                            </VBox>
-                        </HBox>
-
-                        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
-                            <VBox HBox.hgrow="ALWAYS" spacing="5">
-                                <Label styleClass="kpi-title" text="PAQUETES EN BODEGA" />
-                                <Label fx:id="lblTotalPaquetes" styleClass="kpi-value" text="0" />
-                                <Label text="● Ítems registrados" style="-fx-text-fill: #F59B23; -fx-font-size: 11px;" />
-                            </VBox>
-                            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #33240A;">
-                                <FontIcon iconLiteral="fas-pallet" iconSize="20" iconColor="#F59B23"/>
-                            </VBox>
-                        </HBox>
-
-                        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
-                            <VBox HBox.hgrow="ALWAYS" spacing="5">
-                                <Label styleClass="kpi-title" text="TRANSPORTADORAS" />
-                                <Label fx:id="lblTotalTransportadoras" styleClass="kpi-value" text="0 Activas" style="-fx-font-size: 22px;" />
-                                <Label text="Operadores aliados" style="-fx-text-fill: #727272; -fx-font-size: 11px;" />
-                            </VBox>
-                            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #10233A;">
-                                <FontIcon iconLiteral="fas-handshake" iconSize="20" iconColor="#0EA5E9"/>
-                            </VBox>
-                        </HBox>
-
-                        <HBox styleClass="kpi-card" HBox.hgrow="ALWAYS" alignment="CENTER_LEFT">
-                            <VBox HBox.hgrow="ALWAYS" spacing="5">
-                                <Label styleClass="kpi-title" text="INGRESOS TOTALES" />
-                                <Label fx:id="lblIngresosTotales" styleClass="kpi-value" text="0" style="-fx-text-fill: #1DB954; -fx-font-size: 22px;" />
-                                <Label text="✓ Ingresos acumulados" style="-fx-text-fill: #1DB954; -fx-font-size: 11px;" />
-                            </VBox>
-                            <VBox styleClass="kpi-icon-box" style="-fx-background-color: #0F2E1B;">
-                                <FontIcon iconLiteral="fas-check-circle" iconSize="20" iconColor="#1DB954"/>
-                            </VBox>
-                        </HBox>
-                    </HBox>
-
-                    <!-- Tabla Principal -->
-                    <VBox spacing="12" VBox.vgrow="ALWAYS" styleClass="panel-card">
-                        <HBox alignment="CENTER_LEFT" spacing="10">
-                            <FontIcon iconLiteral="fas-list-alt" iconSize="14" iconColor="#1DB954"/>
-                            <Label text="HISTORIAL DE OPERACIONES" style="-fx-text-fill: white; -fx-font-size: 12px; -fx-font-weight: bold;" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Button fx:id="btnExcelPrincipal" text=" Actualizar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
-                                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
-                            </Button>
-                            <Button text="✓ Marcar Entregado" styleClass="btn-success-outline" onAction="#entregarOperacionPrincipal" />
-                            <Button text="Cancelar Operación" styleClass="btn-warning" onAction="#cancelarOperacionPrincipal" />
-                            <Button text="Eliminar Seleccionado" styleClass="btn-danger-outline" onAction="#eliminarOperacionPrincipal" />
-                        </HBox>
-
-                        <TableView fx:id="tblOperaciones" VBox.vgrow="ALWAYS">
-                            <columns>
-                                <TableColumn fx:id="colId" text="ID" prefWidth="60.0" />
-                                <TableColumn fx:id="colCodigoSeguimiento" text="GUÍA" prefWidth="150.0" />
-                                <TableColumn fx:id="colTipoOperacion" text="TIPO" prefWidth="120.0" />
-                                <TableColumn fx:id="colRemitente" text="REMITENTE" prefWidth="180.0" />
-                                <TableColumn fx:id="colDestinatario" text="DESTINATARIO" prefWidth="180.0" />
-                                <TableColumn fx:id="colEstado" text="ESTADO" prefWidth="130.0" />
-                                <TableColumn fx:id="colCostoTotal" text="COSTO TOTAL" prefWidth="140.0" />
-                            </columns>
-                        </TableView>
-                    </VBox>
-                </VBox>
-
-                <!-- =====================================================
-                     2. GESTIÓN DE ENVÍOS
-                     ===================================================== -->
-                <VBox fx:id="vistaEnvios" visible="false" managed="false" spacing="18.0">
-                    <HBox alignment="CENTER_LEFT">
-                        <VBox HBox.hgrow="ALWAYS" spacing="2">
-                            <Label text="Gestión de Envíos" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
-                            <Label text="Registro de despachos, cálculo de tarifa por peso y control de estado." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
-                        </VBox>
-                        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposEnvio" />
-                    </HBox>
-
-                    <VBox spacing="10.0" styleClass="form-card">
-                        <HBox alignment="CENTER_LEFT" spacing="12.0">
-                            <Label text="Datos del Envío" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
-                            <Label fx:id="lblErrorPesoEnvio" text="" visible="false" managed="false"
-                                   style="-fx-text-fill: #F3727F; -fx-font-weight: bold; -fx-font-size: 12px;" />
-                        </HBox>
-                        <HBox spacing="12.0">
-                            <ComboBox fx:id="cmbEnvioTransportadora" promptText="Seleccione Transportadora" prefWidth="230.0" />
-                            <TextField fx:id="txtEnvioGuia" promptText="Número de Guía (ej. ENV-101)" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtEnvioRemitente" promptText="Remitente" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtEnvioDestinatario" promptText="Destinatario" HBox.hgrow="ALWAYS" />
-                        </HBox>
-                        <HBox spacing="12.0" alignment="CENTER_LEFT">
-                            <TextField fx:id="txtEnvioPeso" promptText="Peso en kg (ej. 1,5)" prefWidth="170.0" onAction="#calcularTarifaEnvio">
-                                <tooltip>
-                                    <Tooltip text="Escribe el peso en kilogramos. Usa coma para decimales: 0,5 - 1,5 - 4. También puedes escribir 500 g." />
-                                </tooltip>
-                            </TextField>
-                            <Button fx:id="btnCalcularTarifaEnvio" text="Calcular Tarifa" styleClass="btn-pill-secondary" onAction="#calcularTarifaEnvio" />
-                            <TextField fx:id="txtEnvioCosto" promptText="Costo Total ($)" text="-" editable="false" styleClass="text-field-readonly" prefWidth="160.0" />
-                            <TextField fx:id="txtEnvioObservaciones" promptText="Observaciones" HBox.hgrow="ALWAYS" />
-                            <Button fx:id="btnGuardarEnvio" text="Guardar Envío" styleClass="btn-primary" disable="true" onAction="#guardarEnvio" />
-                        </HBox>
-                        <HBox spacing="12.0" alignment="CENTER_LEFT">
-                            <Label text="Dimensiones (opcional, cm):" style="-fx-text-fill: #727272; -fx-font-size: 11px; -fx-font-weight: bold;" />
-                            <TextField fx:id="txtEnvioLargo" promptText="Largo (cm)" prefWidth="105.0" />
-                            <TextField fx:id="txtEnvioAncho" promptText="Ancho (cm)" prefWidth="105.0" />
-                            <TextField fx:id="txtEnvioAlto" promptText="Alto (cm)" prefWidth="105.0" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Label fx:id="lblResumenTarifaEnvio" text="Peso facturable: - | Flete: - | Seguro: - | Total: -"
-                                   style="-fx-text-fill: #B3B3B3; -fx-font-size: 12px;" />
-                        </HBox>
-                    </VBox>
-
-                    <VBox spacing="12.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
-                        <HBox alignment="CENTER_LEFT" spacing="10.0">
-                            <Label text="LISTA DE ENVÍOS REGISTRADOS" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Button fx:id="btnExcelEnvios" text=" Actualizar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
-                                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
-                            </Button>
-                            <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarEnvioSeleccionado" />
-                            <Button text="✓ Marcar Entregado" styleClass="btn-success-outline" onAction="#entregarEnvioSeleccionado" />
-                            <Button text="Cancelar Envío" styleClass="btn-warning" onAction="#cancelarEnvioSeleccionado" />
-                            <Button text="Eliminar Seleccionado" styleClass="btn-danger-outline" onAction="#eliminarEnvioSeleccionado" />
-                        </HBox>
-                        <TableView fx:id="tblEnvios" VBox.vgrow="ALWAYS">
-                            <columns>
-                                <TableColumn fx:id="colEnvId" text="ID" prefWidth="60.0" />
-                                <TableColumn fx:id="colEnvGuia" text="GUÍA" prefWidth="140.0" />
-                                <TableColumn fx:id="colEnvRemitente" text="REMITENTE" prefWidth="180.0" />
-                                <TableColumn fx:id="colEnvDestinatario" text="DESTINATARIO" prefWidth="180.0" />
-                                <TableColumn fx:id="colEnvPeso" text="PESO (KG)" prefWidth="100.0" />
-                                <TableColumn fx:id="colEnvCosto" text="COSTO" prefWidth="120.0" />
-                                <TableColumn fx:id="colEnvEstado" text="ESTADO" prefWidth="130.0" />
-                            </columns>
-                        </TableView>
-                    </VBox>
-                </VBox>
-
-                <!-- =====================================================
-                     3. PAQUETES Y GUÍAS
-                     ===================================================== -->
-                <VBox fx:id="vistaPaquetes" visible="false" managed="false" spacing="18.0">
-                    <HBox alignment="CENTER_LEFT">
-                        <VBox HBox.hgrow="ALWAYS" spacing="2">
-                            <Label text="Paquetes y Guías" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
-                            <Label text="Detalle de productos contenidos en cada guía de envío o recepción." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
-                        </VBox>
-                        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposPaquete" />
-                    </HBox>
-
-                    <VBox spacing="12.0" styleClass="form-card">
-                        <Label text="Agregar / Editar Paquete" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
-                        <HBox spacing="12.0" alignment="CENTER_LEFT">
-                            <ComboBox fx:id="cmbPaqueteOperacion" promptText="Seleccione Operación / Guía" prefWidth="320.0" />
-                            <TextField fx:id="txtPaqueteProducto" promptText="Nombre del Producto" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtPaqueteCantidad" promptText="Cant." text="1" prefWidth="80.0" />
-                            <TextField fx:id="txtPaqueteDescripcion" promptText="Descripción del paquete" HBox.hgrow="ALWAYS" />
-                            <Button text="Guardar Paquete" styleClass="btn-primary" onAction="#guardarPaquete" />
-                        </HBox>
-                    </VBox>
-
-                    <VBox spacing="12.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
-                        <HBox alignment="CENTER_LEFT" spacing="10.0">
-                            <Label text="PAQUETES REGISTRADOS" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Button text="Filtrar por Guía Seleccionada" styleClass="btn-info" onAction="#filtrarPaquetesPorGuia" />
-                            <Button text="Ver Todos" styleClass="btn-secondary" onAction="#verTodosLosPaquetes" />
-                            <Button text="Cargar para Editar" styleClass="btn-warning" onAction="#cargarPaqueteSeleccionado" />
-                            <Button text="Eliminar Seleccionado" styleClass="btn-danger-outline" onAction="#eliminarPaqueteSeleccionado" />
-                        </HBox>
-                        <TableView fx:id="tblPaquetes" VBox.vgrow="ALWAYS">
-                            <columns>
-                                <TableColumn fx:id="colPaqId" text="ID PAQUETE" prefWidth="90.0" />
-                                <TableColumn fx:id="colPaqIdOperacion" text="ID OPERACIÓN" prefWidth="110.0" />
-                                <TableColumn fx:id="colPaqProducto" text="PRODUCTO" prefWidth="240.0" />
-                                <TableColumn fx:id="colPaqDescripcion" text="DESCRIPCIÓN" prefWidth="320.0" />
-                                <TableColumn fx:id="colPaqCantidad" text="CANTIDAD" prefWidth="100.0" />
-                            </columns>
-                        </TableView>
-                    </VBox>
-                </VBox>
-
-                <!-- =====================================================
-                     4. RECEPCIÓN Y ENTREGA
-                     ===================================================== -->
-                <VBox fx:id="vistaRecepcion" visible="false" managed="false" spacing="18.0">
-                    <HBox alignment="CENTER_LEFT">
-                        <VBox HBox.hgrow="ALWAYS" spacing="2">
-                            <Label text="Recepción y Entrega de Paquetes" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
-                            <Label text="Registro de mercancía entrante (ej. Mercado Libre) y confirmación de entrega." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
-                        </VBox>
-                        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposRecepcion" />
-                    </HBox>
-
-                    <VBox spacing="12.0" styleClass="form-card">
-                        <Label text="Datos de Recepción" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
-                        <HBox spacing="12.0" alignment="CENTER_LEFT">
-                            <ComboBox fx:id="cmbRecepcionTransportadora" promptText="Seleccione Transportadora" prefWidth="230.0" />
-                            <TextField fx:id="txtRecepcionGuia" promptText="Número de Guía" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtRecepcionRemitente" promptText="Remitente / Tienda" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtRecepcionDestinatario" promptText="Destinatario" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtRecepcionObservaciones" promptText="Observaciones" HBox.hgrow="ALWAYS" />
-                            <Button text="Guardar Recepción" styleClass="btn-primary" onAction="#guardarRecepcion" />
-                        </HBox>
-                    </VBox>
-
-                    <VBox spacing="12.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
-                        <HBox alignment="CENTER_LEFT" spacing="10.0">
-                            <Label text="LISTA DE RECEPCIONES" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Button fx:id="btnExcelRecepcion" text=" Actualizar Excel" styleClass="btn-success-outline" onAction="#exportarExcelManual">
-                                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
-                            </Button>
-                            <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarRecepcionSeleccionada" />
-                            <Button text="✓ Confirmar Entrega" styleClass="btn-success-outline" onAction="#entregarRecepcionSeleccionada" />
-                            <Button text="Cancelar Recepción" styleClass="btn-warning" onAction="#cancelarRecepcionSeleccionada" />
-                            <Button text="Eliminar Seleccionado" styleClass="btn-danger-outline" onAction="#eliminarRecepcionSeleccionada" />
-                        </HBox>
-                        <TableView fx:id="tblRecepciones" VBox.vgrow="ALWAYS">
-                            <columns>
-                                <TableColumn fx:id="colRecId" text="ID" prefWidth="60.0" />
-                                <TableColumn fx:id="colRecGuia" text="GUÍA" prefWidth="150.0" />
-                                <TableColumn fx:id="colRecRemitente" text="REMITENTE" prefWidth="200.0" />
-                                <TableColumn fx:id="colRecDestinatario" text="DESTINATARIO" prefWidth="200.0" />
-                                <TableColumn fx:id="colRecObservaciones" text="OBSERVACIONES" prefWidth="220.0" />
-                                <TableColumn fx:id="colRecEstado" text="ESTADO" prefWidth="130.0" />
-                            </columns>
-                        </TableView>
-                    </VBox>
-                </VBox>
-
-                <!-- =====================================================
-                     5. TRANSPORTADORAS Y TARIFAS
-                     ===================================================== -->
-                <VBox fx:id="vistaTarifas" visible="false" managed="false" spacing="18.0">
-                    <Label text="Transportadoras y Tarifas" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
-
-                    <!-- Bloque Transportadoras -->
-                    <VBox spacing="10.0" styleClass="form-card">
-                        <HBox alignment="CENTER_LEFT" spacing="10.0">
-                            <Label text="Gestión de Transportadoras" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarTransportadoraSeleccionada" />
-                            <Button text="Limpiar" styleClass="btn-secondary" onAction="#limpiarCamposTransportadora" />
-                            <Button text="Eliminar Seleccionada" styleClass="btn-danger-outline" onAction="#eliminarTransportadoraSeleccionada" />
-                        </HBox>
-                        <HBox spacing="10.0" alignment="CENTER_LEFT">
-                            <TextField fx:id="txtTransNombre" promptText="Nombre Operador" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtTransNit" promptText="NIT" prefWidth="140.0" />
-                            <TextField fx:id="txtTransTelefono" promptText="Teléfono" prefWidth="140.0" />
-                            <TextField fx:id="txtTransDireccion" promptText="Dirección" HBox.hgrow="ALWAYS" />
-                            <ComboBox fx:id="cmbTransServicio" promptText="Servicio" prefWidth="140.0" />
-                            <Button text="Guardar Operador" styleClass="btn-primary" onAction="#guardarTransportadora" />
-                        </HBox>
-                        <TableView fx:id="tblTransportadoras" prefHeight="185.0">
-                            <columns>
-                                <TableColumn fx:id="colTransId" text="ID" prefWidth="60.0" />
-                                <TableColumn fx:id="colTransNombre" text="NOMBRE" prefWidth="180.0" />
-                                <TableColumn fx:id="colTransNit" text="NIT" prefWidth="140.0" />
-                                <TableColumn fx:id="colTransTelefono" text="TELÉFONO" prefWidth="140.0" />
-                                <TableColumn fx:id="colTransDireccion" text="DIRECCIÓN" prefWidth="220.0" />
-                                <TableColumn fx:id="colTransServicio" text="SERVICIO" prefWidth="130.0" />
-                            </columns>
-                        </TableView>
-                    </VBox>
-
-                    <!-- Bloque Tarifas -->
-                    <VBox spacing="10.0" styleClass="form-card">
-                        <HBox alignment="CENTER_LEFT" spacing="10.0">
-                            <Label text="Tarifas por Rango de Peso (kg)" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarTarifaSeleccionada" />
-                            <Button text="Limpiar" styleClass="btn-secondary" onAction="#limpiarCamposTarifa" />
-                            <Button text="Eliminar Seleccionada" styleClass="btn-danger-outline" onAction="#eliminarTarifaSeleccionada" />
-                        </HBox>
-                        <HBox spacing="10.0" alignment="CENTER_LEFT">
-                            <ComboBox fx:id="cmbTarifaTransportadora" promptText="Seleccione Transportadora" prefWidth="250.0" />
-                            <TextField fx:id="txtTarifaPesoMin" promptText="Peso Mín (kg)" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtTarifaPesoMax" promptText="Peso Máx (kg)" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtTarifaValor" promptText="Valor ($)" HBox.hgrow="ALWAYS" />
-                            <Button text="Guardar Tarifa" styleClass="btn-primary" onAction="#guardarTarifa" />
-                        </HBox>
-                        <TableView fx:id="tblTarifas" prefHeight="185.0">
-                            <columns>
-                                <TableColumn fx:id="colTarId" text="ID TARIFA" prefWidth="90.0" />
-                                <TableColumn fx:id="colTarIdTransportadora" text="ID TRANSPORTADORA" prefWidth="160.0" />
-                                <TableColumn fx:id="colTarPesoMin" text="PESO MÍN (KG)" prefWidth="160.0" />
-                                <TableColumn fx:id="colTarPesoMax" text="PESO MÁX (KG)" prefWidth="160.0" />
-                                <TableColumn fx:id="colTarValor" text="VALOR ($)" prefWidth="180.0" />
-                            </columns>
-                        </TableView>
-                    </VBox>
-                </VBox>
-
-                <!-- =====================================================
-                     6. GESTIÓN DE USUARIOS
-                     ===================================================== -->
-                <VBox fx:id="vistaUsuarios" visible="false" managed="false" spacing="18.0">
-                    <HBox alignment="CENTER_LEFT">
-                        <VBox HBox.hgrow="ALWAYS" spacing="2">
-                            <Label text="Gestión de Usuarios" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
-                            <Label text="Administración de cuentas de acceso (ADMINISTRADOR y OPERADOR)." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
-                        </VBox>
-                        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposUsuario" />
-                    </HBox>
-
-                    <VBox spacing="12.0" styleClass="form-card">
-                        <Label text="Datos del Usuario" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
-                        <HBox spacing="10.0" alignment="CENTER_LEFT">
-                            <TextField fx:id="txtUsuNombre" promptText="Nombre Completo" HBox.hgrow="ALWAYS" />
-                            <TextField fx:id="txtUsuLogin" promptText="Usuario (Login)" prefWidth="140.0" />
-                            <PasswordField fx:id="txtUsuContrasena" promptText="Contraseña" prefWidth="140.0" />
-                            <TextField fx:id="txtUsuTelefono" promptText="Teléfono" prefWidth="130.0" />
-                            <TextField fx:id="txtUsuEmail" promptText="Email" HBox.hgrow="ALWAYS" />
-                            <ComboBox fx:id="cmbUsuRol" promptText="Rol" prefWidth="150.0" />
-                            <Button text="Guardar Usuario" styleClass="btn-primary" onAction="#guardarUsuario" />
-                        </HBox>
-                    </VBox>
-
-                    <VBox spacing="12.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
-                        <HBox alignment="CENTER_LEFT" spacing="10.0">
-                            <Label text="USUARIOS DEL SISTEMA" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
-                            <Pane HBox.hgrow="ALWAYS" />
-                            <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarUsuarioSeleccionado" />
-                            <Button text="Activar / Desactivar" styleClass="btn-warning" onAction="#cambiarEstadoUsuarioSeleccionado" />
-                            <Button text="Eliminar Seleccionado" styleClass="btn-danger-outline" onAction="#eliminarUsuarioSeleccionado" />
-                        </HBox>
-                        <TableView fx:id="tblUsuarios" VBox.vgrow="ALWAYS">
-                            <columns>
-                                <TableColumn fx:id="colUsuId" text="ID" prefWidth="60.0" />
-                                <TableColumn fx:id="colUsuNombre" text="NOMBRE" prefWidth="200.0" />
-                                <TableColumn fx:id="colUsuLogin" text="LOGIN" prefWidth="140.0" />
-                                <TableColumn fx:id="colUsuTelefono" text="TELÉFONO" prefWidth="140.0" />
-                                <TableColumn fx:id="colUsuEmail" text="EMAIL" prefWidth="200.0" />
-                                <TableColumn fx:id="colUsuRol" text="ROL" prefWidth="150.0" />
-                                <TableColumn fx:id="colUsuActivo" text="ACTIVO" prefWidth="100.0" />
-                            </columns>
-                        </TableView>
-                    </VBox>
-                </VBox>
-
+            <StackPane fx:id="stackPantallas" style="-fx-background-color: transparent; -fx-padding: 22 26;">
+                <fx:include fx:id="vistaDashboard" source="vista_dashboard.fxml" />
+                <fx:include fx:id="vistaEnvios" source="vista_envios.fxml" visible="false" managed="false" />
+                <fx:include fx:id="vistaPaquetes" source="vista_paquetes.fxml" visible="false" managed="false" />
+                <fx:include fx:id="vistaRecepcion" source="vista_recepcion.fxml" visible="false" managed="false" />
+                <fx:include fx:id="vistaTarifas" source="vista_tarifas.fxml" visible="false" managed="false" />
+                <fx:include fx:id="vistaUsuarios" source="vista_usuarios.fxml" visible="false" managed="false" />
             </StackPane>
         </ScrollPane>
     </center>
 
-    <!-- BOTTOM: Barra de Estado -->
     <bottom>
-        <HBox alignment="CENTER_LEFT" styleClass="bottom-bar">
-            <FontIcon iconLiteral="fab-git-alt" iconSize="14" iconColor="#1DB954"/>
-            <Label styleClass="texto-mono" text=" git: feature/base-estructura   |   Arquitectura: MVC + DAO + HikariCP + PostgreSQL" />
+        <HBox alignment="CENTER_LEFT" spacing="8.0" styleClass="bottom-bar">
+            <FontIcon iconLiteral="fas-cubes" iconSize="13" iconColor="#1DB954"/>
+            <Label styleClass="texto-mono" text="ARES Logistics   |   Arquitectura: MVC + DAO + HikariCP + PostgreSQL" />
             <Pane HBox.hgrow="ALWAYS" />
             <HBox spacing="15.0" alignment="CENTER">
                 <Label styleClass="texto-mono" text="Charset: UTF-8" />
-                <Label fx:id="lblEstadoCarga" styleClass="texto-mono, texto-mono-verde" text="● Conectado a Neon" />
+                <Label fx:id="lblEstadoCarga" styleClass="texto-mono, texto-mono-verde" text="Conectado a Neon" />
             </HBox>
         </HBox>
     </bottom>

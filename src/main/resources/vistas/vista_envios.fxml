@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import org.kordamp.ikonli.javafx.FontIcon?>
+
+<VBox spacing="16.0" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.EnviosController">
+
+    <HBox alignment="CENTER_LEFT">
+        <VBox HBox.hgrow="ALWAYS" spacing="2">
+            <Label text="Gestión de Envíos" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
+            <Label text="Registro de despachos, cálculo automático de tarifa por peso y control de entregas." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
+        </VBox>
+        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposEnvio" />
+    </HBox>
+
+    <VBox spacing="10.0" styleClass="form-card">
+        <HBox alignment="CENTER_LEFT" spacing="12.0">
+            <Label text="Datos del Envío" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
+            <Label fx:id="lblErrorPesoEnvio" text="" visible="false" managed="false" styleClass="texto-error" />
+        </HBox>
+
+        <HBox spacing="10.0">
+            <ComboBox fx:id="cmbEnvioTransportadora" promptText="Transportadora" prefWidth="195.0" />
+            <TextField fx:id="txtEnvioGuia" promptText="Número de Guía (ej. ENV-2026-010)" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtEnvioRemitente" promptText="Remitente" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtEnvioDestinatario" promptText="Destinatario" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtEnvioTelefonoDest" promptText="Teléfono Destinatario" prefWidth="165.0" />
+        </HBox>
+
+        <HBox spacing="10.0" alignment="CENTER_LEFT">
+            <TextField fx:id="txtEnvioPeso" promptText="Peso en kg (ej. 1,5)" prefWidth="160.0" onAction="#calcularTarifaEnvio">
+                <tooltip>
+                    <Tooltip text="Escribe el peso en kg (ej. 0,5 - 1,5 - 4) o en gramos (ej. 500 g)." />
+                </tooltip>
+            </TextField>
+            <Button fx:id="btnCalcularTarifaEnvio" text="Calcular Tarifa" styleClass="btn-pill-secondary" onAction="#calcularTarifaEnvio" />
+            <TextField fx:id="txtEnvioCosto" promptText="Costo Total ($)" text="-" editable="false" styleClass="text-field-readonly" prefWidth="150.0" />
+            <TextField fx:id="txtEnvioObservaciones" promptText="Observaciones" HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnGuardarEnvio" text="Guardar Envío" styleClass="btn-primary" disable="true" onAction="#guardarEnvio" />
+        </HBox>
+
+        <HBox spacing="10.0" alignment="CENTER_LEFT">
+            <Label text="Dimensiones (opcional, cm):" style="-fx-text-fill: #727272; -fx-font-size: 11px; -fx-font-weight: bold;" />
+            <TextField fx:id="txtEnvioLargo" promptText="Largo" prefWidth="85.0" />
+            <TextField fx:id="txtEnvioAncho" promptText="Ancho" prefWidth="85.0" />
+            <TextField fx:id="txtEnvioAlto" promptText="Alto" prefWidth="85.0" />
+            <Pane HBox.hgrow="ALWAYS" />
+            <Label fx:id="lblResumenTarifaEnvio" text="Peso facturable: - | Flete: - | Seguro: - | Total: -" style="-fx-text-fill: #B3B3B3; -fx-font-size: 12px;" />
+        </HBox>
+
+        <HBox spacing="10.0" alignment="CENTER_LEFT">
+            <Label text="Paquete inicial (opcional):" style="-fx-text-fill: #727272; -fx-font-size: 11px; -fx-font-weight: bold;" />
+            <TextField fx:id="txtEnvioPaqueteNombre" promptText="Nombre del producto" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtEnvioPaqueteCantidad" promptText="Cant." text="1" prefWidth="75.0" />
+            <TextField fx:id="txtEnvioPaqueteDescripcion" promptText="Descripción del paquete" HBox.hgrow="ALWAYS" />
+        </HBox>
+    </VBox>
+
+    <VBox spacing="10.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
+        <HBox alignment="CENTER_LEFT" spacing="10.0">
+            <Label text="LISTA DE ENVÍOS REGISTRADOS" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
+            <Pane HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnExcelEnvios" text=" Reporte Excel" styleClass="btn-success-outline" onAction="#abrirReporteExcel">
+                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
+            </Button>
+            <Button fx:id="btnEditarEnvio" text="Cargar para Editar" styleClass="btn-info" onAction="#cargarEnvioSeleccionado" />
+            <Button text=" Confirmar Entrega" styleClass="btn-success-outline" onAction="#entregarEnvioSeleccionado">
+                <graphic><FontIcon iconLiteral="fas-check" iconSize="12" iconColor="#1ED760"/></graphic>
+            </Button>
+            <Button text=" Cancelar Envío" styleClass="btn-warning" onAction="#cancelarEnvioSeleccionado">
+                <graphic><FontIcon iconLiteral="fas-ban" iconSize="12" iconColor="#F59B23"/></graphic>
+            </Button>
+        </HBox>
+
+        <HBox alignment="CENTER_LEFT" spacing="10.0">
+            <TextField fx:id="txtBuscarEnvio" promptText="Buscar por guía, remitente o destinatario..." HBox.hgrow="ALWAYS" onAction="#filtrarEnvios" />
+            <DatePicker fx:id="dpEnvioDesde" promptText="Desde" prefWidth="135.0" />
+            <DatePicker fx:id="dpEnvioHasta" promptText="Hasta" prefWidth="135.0" />
+            <Button text=" Filtrar" styleClass="btn-info" onAction="#filtrarEnvios">
+                <graphic><FontIcon iconLiteral="fas-search" iconSize="12" iconColor="#38BDF8"/></graphic>
+            </Button>
+            <Button text="Limpiar" styleClass="btn-secondary" onAction="#limpiarFiltroEnvios" />
+        </HBox>
+
+        <TableView fx:id="tblEnvios" VBox.vgrow="ALWAYS">
+            <columns>
+                <TableColumn fx:id="colEnvFecha" text="FECHA" prefWidth="95.0" />
+                <TableColumn fx:id="colEnvGuia" text="GUÍA" prefWidth="125.0" />
+                <TableColumn fx:id="colEnvTransportadora" text="TRANSPORTADORA" prefWidth="125.0" />
+                <TableColumn fx:id="colEnvRemitente" text="REMITENTE" prefWidth="145.0" />
+                <TableColumn fx:id="colEnvDestinatario" text="DESTINATARIO" prefWidth="145.0" />
+                <TableColumn fx:id="colEnvPeso" text="PESO (KG)" prefWidth="85.0" />
+                <TableColumn fx:id="colEnvCosto" text="COSTO" prefWidth="105.0" />
+                <TableColumn fx:id="colEnvEstado" text="ESTADO" prefWidth="115.0" />
+            </columns>
+        </TableView>
+    </VBox>
+</VBox>
