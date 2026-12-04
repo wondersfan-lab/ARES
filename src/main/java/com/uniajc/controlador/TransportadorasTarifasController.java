@@ -1,13 +1,18 @@
 package com.uniajc.controlador;
 
+import com.uniajc.dao.OperacionDAO;
 import com.uniajc.dao.TarifaDAO;
 import com.uniajc.dao.TransportadoraDAO;
+import com.uniajc.modelo.Operacion;
 import com.uniajc.modelo.Tarifa;
 import com.uniajc.modelo.Transportadora;
+import com.uniajc.servicios.GuiaService;
 import com.uniajc.servicios.ParserPeso;
+import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
@@ -22,13 +27,17 @@ import java.util.List;
 public class TransportadorasTarifasController {
 
     @FXML private TextField txtTransNombre;
+    @FXML private TextField txtTransPrefijo;
     @FXML private TextField txtTransNit;
     @FXML private TextField txtTransTelefono;
     @FXML private TextField txtTransDireccion;
     @FXML private ComboBox<String> cmbTransServicio;
+    @FXML private Button btnGuardarTrans;
+    @FXML private Button btnCambiarEstadoTrans;
     @FXML private Label lblErrorTrans;
     @FXML private TableView<Transportadora> tblTransportadoras;
     @FXML private TableColumn<Transportadora, String> colTransNombre;
+    @FXML private TableColumn<Transportadora, String> colTransPrefijo;
     @FXML private TableColumn<Transportadora, String> colTransServicio;
     @FXML private TableColumn<Transportadora, Boolean> colTransActivo;
 
@@ -36,6 +45,8 @@ public class TransportadorasTarifasController {
     @FXML private TextField txtTarifaPesoMin;
     @FXML private TextField txtTarifaPesoMax;
     @FXML private TextField txtTarifaValor;
+    @FXML private Button btnGuardarTarifa;
+    @FXML private Button btnEliminarTarifa;
     @FXML private Label lblErrorTarifa;
     @FXML private TableView<Tarifa> tblTarifas;
     @FXML private TableColumn<Tarifa, BigDecimal> colTarPesoMin;
@@ -44,6 +55,7 @@ public class TransportadorasTarifasController {
 
     private final TransportadoraDAO transportadoraDAO = new TransportadoraDAO();
     private final TarifaDAO tarifaDAO = new TarifaDAO();
+    private final OperacionDAO operacionDAO = new OperacionDAO();
 
     private final ObservableList<Transportadora> listaTransportadoras = FXCollections.observableArrayList();
     private final ObservableList<Tarifa> listaTarifasFiltradas = FXCollections.observableArrayList();
@@ -58,13 +70,13 @@ public class TransportadorasTarifasController {
 
         cmbTransServicio.getItems().setAll(
                 Transportadora.SERVICIO_ENVIO,
-                Transportadora.SERVICIO_RECEPCION,
-                Transportadora.SERVICIO_AMBOS
+                Transportadora.SERVICIO_RECEPCION
         );
         cmbTransServicio.setValue(Transportadora.SERVICIO_ENVIO);
 
         UIHelper.configurarTabla(tblTransportadoras);
         colTransNombre.setCellValueFactory(new PropertyValueFactory<>("nombre"));
+        colTransPrefijo.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().obtenerPrefijoEfectivo()));
         colTransServicio.setCellValueFactory(new PropertyValueFactory<>("tipoServicio"));
         colTransActivo.setCellValueFactory(new PropertyValueFactory<>("activo"));
         UIHelper.configurarColumnaActivo(colTransActivo);
@@ -129,9 +141,13 @@ public class TransportadorasTarifasController {
     private void seleccionarTransportadora(Transportadora t) {
         transportadoraSeleccionada = t;
         txtTransNombre.setText(t.getNombre());
+        txtTransPrefijo.setText(t.obtenerPrefijoEfectivo());
         txtTransNit.setText(t.getNit() != null ? t.getNit() : "");
         txtTransTelefono.setText(t.getTelefonoContacto() != null ? t.getTelefonoContacto() : "");
         txtTransDireccion.setText(t.getDireccion() != null ? t.getDireccion() : "");
+        if (t.getTipoServicio() != null && !cmbTransServicio.getItems().contains(t.getTipoServicio())) {
+            cmbTransServicio.getItems().add(t.getTipoServicio());
+        }
         cmbTransServicio.setValue(t.getTipoServicio());
         ocultarErrorTrans();
         limpiarCamposTarifa();
@@ -144,7 +160,11 @@ public class TransportadorasTarifasController {
             lblTituloTarifas.setText("Tarifas (1 a 50 kg)");
             return;
         }
-        lblTituloTarifas.setText("Tarifas (1 a 50 kg) — " + transportadoraSeleccionada.getNombre());
+        if (Transportadora.SERVICIO_RECEPCION.equals(transportadoraSeleccionada.getTipoServicio())) {
+            lblTituloTarifas.setText("Tarifas — " + transportadoraSeleccionada.getNombre() + " (Solo Recepción: no aplica)");
+        } else {
+            lblTituloTarifas.setText("Tarifas (1 a 50 kg) — " + transportadoraSeleccionada.getNombre());
+        }
         for (Tarifa tar : todasLasTarifas) {
             if (tar.getIdTransportadora() == transportadoraSeleccionada.getId()) {
                 listaTarifasFiltradas.add(tar);
@@ -176,12 +196,63 @@ public class TransportadorasTarifasController {
             mostrarErrorTrans("El nombre de la transportadora es obligatorio.");
             return;
         }
+        if (nombre.length() > 100) {
+            mostrarErrorTrans("El nombre no puede superar los 100 caracteres.");
+            return;
+        }
+        if (nit.length() > 30) {
+            mostrarErrorTrans("El NIT no puede superar los 30 caracteres.");
+            return;
+        }
+        if (tel.length() > 20) {
+            mostrarErrorTrans("El teléfono no puede superar los 20 caracteres.");
+            return;
+        }
+        if (dir.length() > 150) {
+            mostrarErrorTrans("La dirección no puede superar los 150 caracteres.");
+            return;
+        }
+        String prefijo;
+        try {
+            prefijo = GuiaService.validarPrefijo(txtTransPrefijo.getText());
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorTrans(ex.getMessage());
+            return;
+        }
+        for (Transportadora otra : listaTransportadoras) {
+            if (transportadoraSeleccionada != null && otra.getId() == transportadoraSeleccionada.getId()) {
+                continue;
+            }
+            if (prefijo.equalsIgnoreCase(otra.obtenerPrefijoEfectivo())) {
+                mostrarErrorTrans("El prefijo " + prefijo + " ya está asignado a " + otra.getNombre() + ".");
+                return;
+            }
+        }
         if (servicio == null || servicio.isBlank()) {
             mostrarErrorTrans("Seleccione el tipo de servicio.");
             return;
         }
 
         Transportadora editando = transportadoraSeleccionada;
+        if (editando != null && !servicio.equals(editando.getTipoServicio())) {
+            String errorServicio = validarCambioServicioEnCache(editando, servicio);
+            if (errorServicio != null) {
+                mostrarErrorTrans(errorServicio);
+                return;
+            }
+        }
+        if (editando != null && !prefijo.equalsIgnoreCase(editando.obtenerPrefijoEfectivo())) {
+            boolean ok = UIHelper.confirmar(
+                    "Cambio de prefijo de guía",
+                    "Cambiar el prefijo de " + editando.obtenerPrefijoEfectivo() + " a " + prefijo
+                            + " aplicará solo a nuevas operaciones y NO alterará las guías ya registradas. ¿Desea continuar?"
+            );
+            if (!ok) {
+                return;
+            }
+        }
+
+        btnGuardarTrans.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             if (editando == null) {
                 Transportadora t = new Transportadora();
@@ -190,17 +261,61 @@ public class TransportadorasTarifasController {
                 t.setTelefonoContacto(tel.isEmpty() ? null : tel);
                 t.setDireccion(dir.isEmpty() ? null : dir);
                 t.setTipoServicio(servicio);
+                t.setPrefijoGuia(prefijo);
                 t.setActivo(true);
                 transportadoraDAO.insertar(t);
             } else {
+                if (!servicio.equals(editando.getTipoServicio())) {
+                    validarCambioServicioEnBD(editando, servicio);
+                }
                 editando.setNombre(nombre);
                 editando.setNit(nit.isEmpty() ? null : nit);
                 editando.setTelefonoContacto(tel.isEmpty() ? null : tel);
                 editando.setDireccion(dir.isEmpty() ? null : dir);
                 editando.setTipoServicio(servicio);
+                editando.setPrefijoGuia(prefijo);
                 transportadoraDAO.actualizar(editando);
             }
-        }, principal::cargarTransportadorasAsync, "Error al guardar transportadora");
+        }, principal::cargarTransportadorasAsync, () -> btnGuardarTrans.setDisable(false), "Error al guardar transportadora");
+    }
+
+    private String validarCambioServicioEnCache(Transportadora t, String nuevoServicio) {
+        boolean pierdeEnvios = Transportadora.SERVICIO_RECEPCION.equals(nuevoServicio);
+        boolean pierdeRecepciones = Transportadora.SERVICIO_ENVIO.equals(nuevoServicio);
+        int envios = 0;
+        int recepciones = 0;
+        for (Operacion op : principal.getOperacionesCache()) {
+            if (op.getIdTransportadora() == t.getId()) {
+                if (op.esEnvio()) {
+                    envios++;
+                } else if (op.esRecepcion()) {
+                    recepciones++;
+                }
+            }
+        }
+        if (pierdeEnvios && envios > 0) {
+            return "No se puede cambiar a RECEPCION: " + t.getNombre() + " ya tiene " + envios + " envío(s) registrado(s).";
+        }
+        if (pierdeRecepciones && recepciones > 0) {
+            return "No se puede cambiar a ENVIO: " + t.getNombre() + " ya tiene " + recepciones + " recepción(es) registrada(s).";
+        }
+        return null;
+    }
+
+    private void validarCambioServicioEnBD(Transportadora t, String nuevoServicio) {
+        if (Transportadora.SERVICIO_RECEPCION.equals(nuevoServicio)) {
+            int envios = operacionDAO.contarPorTransportadoraYTipo(t.getId(), Operacion.ENVIO);
+            if (envios > 0) {
+                throw new IllegalStateException("No se puede cambiar a RECEPCION: " + t.getNombre()
+                        + " ya tiene " + envios + " envío(s) registrado(s).");
+            }
+        } else if (Transportadora.SERVICIO_ENVIO.equals(nuevoServicio)) {
+            int recepciones = operacionDAO.contarPorTransportadoraYTipo(t.getId(), Operacion.RECEPCION);
+            if (recepciones > 0) {
+                throw new IllegalStateException("No se puede cambiar a ENVIO: " + t.getNombre()
+                        + " ya tiene " + recepciones + " recepción(es) registrada(s).");
+            }
+        }
     }
 
     @FXML
@@ -208,9 +323,11 @@ public class TransportadorasTarifasController {
         tblTransportadoras.getSelectionModel().clearSelection();
         transportadoraSeleccionada = null;
         txtTransNombre.clear();
+        txtTransPrefijo.clear();
         txtTransNit.clear();
         txtTransTelefono.clear();
         txtTransDireccion.clear();
+        cmbTransServicio.getItems().setAll(Transportadora.SERVICIO_ENVIO, Transportadora.SERVICIO_RECEPCION);
         cmbTransServicio.setValue(Transportadora.SERVICIO_ENVIO);
         ocultarErrorTrans();
         refrescarTarifasDeSeleccionada();
@@ -228,9 +345,43 @@ public class TransportadorasTarifasController {
         }
         boolean nuevoEstado = !t.isActivo();
         int id = t.getId();
+
+        if (!nuevoEstado) {
+            int activas = 0;
+            int total = 0;
+            for (Operacion op : principal.getOperacionesCache()) {
+                if (op.getIdTransportadora() == id) {
+                    total++;
+                    if (op.estaActiva()) {
+                        activas++;
+                    }
+                }
+            }
+            if (activas > 0) {
+                UIHelper.mostrarError("No se puede desactivar",
+                        t.getNombre() + " tiene " + activas + " operación(es) activa(s) en estado REGISTRADO. Entrégalas o cancélalas antes de desactivarla.");
+                return;
+            }
+            if (total > 0 && !UIHelper.confirmar("Desactivar Transportadora",
+                    t.getNombre() + " tiene " + total + " operación(es) histórica(s). Al desactivarla dejará de aparecer para nuevas operaciones (el historial se conserva). ¿Desea continuar?")) {
+                return;
+            }
+        }
+
+        btnCambiarEstadoTrans.setDisable(true);
         principal.ejecutarEscrituraAsync(
-                () -> transportadoraDAO.cambiarEstadoActivo(id, nuevoEstado),
+                () -> {
+                    if (!nuevoEstado) {
+                        int activasBd = operacionDAO.contarActivasPorTransportadora(id);
+                        if (activasBd > 0) {
+                            throw new IllegalStateException(t.getNombre() + " tiene " + activasBd
+                                    + " operación(es) activa(s) en estado REGISTRADO.");
+                        }
+                    }
+                    transportadoraDAO.cambiarEstadoActivo(id, nuevoEstado);
+                },
                 principal::cargarTransportadorasAsync,
+                () -> btnCambiarEstadoTrans.setDisable(false),
                 "Error al cambiar estado de la transportadora"
         );
     }
@@ -243,6 +394,10 @@ public class TransportadorasTarifasController {
         }
         if (transportadoraSeleccionada == null) {
             mostrarErrorTarifa("Selecciona primero una transportadora en la tabla izquierda.");
+            return;
+        }
+        if (Transportadora.SERVICIO_RECEPCION.equals(transportadoraSeleccionada.getTipoServicio())) {
+            mostrarErrorTarifa("Las transportadoras de solo RECEPCION no utilizan tarifas de envío.");
             return;
         }
 
@@ -283,6 +438,7 @@ public class TransportadorasTarifasController {
 
         Tarifa editando = tarifaEditando;
         int idTrans = transportadoraSeleccionada.getId();
+        btnGuardarTarifa.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             if (editando == null) {
                 tarifaDAO.insertar(candidata);
@@ -296,7 +452,7 @@ public class TransportadorasTarifasController {
         }, () -> {
             limpiarCamposTarifa();
             principal.cargarTarifasAsync();
-        }, "Error al guardar tarifa");
+        }, () -> btnGuardarTarifa.setDisable(false), "Error al guardar tarifa");
     }
 
     @FXML
@@ -323,12 +479,14 @@ public class TransportadorasTarifasController {
             return;
         }
         int id = t.getId();
+        btnEliminarTarifa.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> tarifaDAO.eliminar(id),
                 () -> {
                     limpiarCamposTarifa();
                     principal.cargarTarifasAsync();
                 },
+                () -> btnEliminarTarifa.setDisable(false),
                 "Error al eliminar tarifa"
         );
     }

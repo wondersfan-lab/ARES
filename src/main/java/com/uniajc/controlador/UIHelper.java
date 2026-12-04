@@ -3,21 +3,14 @@ package com.uniajc.controlador;
 import com.uniajc.modelo.Operacion;
 import com.uniajc.modelo.Usuario;
 import com.uniajc.servicios.CalculadoraTarifaService;
-import com.uniajc.servicios.ExportadorExcel;
-import com.uniajc.servicios.ExportadorExcel.RegistroReporte;
 import com.uniajc.servicios.ExportadorExcel.ResultadoExportacion;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.concurrent.Task;
+import com.uniajc.servicios.PaqueteService;
 import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.DatePicker;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
@@ -26,19 +19,16 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.VBox;
 
+import java.awt.Desktop;
+import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URL;
-import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.Consumer;
 
 public final class UIHelper {
 
@@ -51,7 +41,7 @@ public final class UIHelper {
         return t;
     });
 
-    public record DatosEntrega(String nombreReceptor, String documentoReceptor) {}
+    public record DatosEntrega(String nombreReceptor, String documentoReceptor, String notaVerificacion) {}
 
     private UIHelper() {}
 
@@ -214,24 +204,62 @@ public final class UIHelper {
 
         dialog.getDialogPane().setContent(grid);
 
+        final String[] notaVerificacionHolder = new String[1];
+        final String[] docNormalizadoHolder = new String[1];
+
         Button okButton = (Button) dialog.getDialogPane().lookupButton(btnConfirmar);
         okButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
+            notaVerificacionHolder[0] = null;
             String rec = txtReceptor.getText() != null ? txtReceptor.getText().trim() : "";
             String doc = txtDocumento.getText() != null ? txtDocumento.getText().trim() : "";
-            if (rec.isEmpty() || doc.isEmpty()) {
-                lblError.setText("Nombre y documento del receptor son obligatorios.");
+            if (rec.isEmpty()) {
+                lblError.setText("El nombre de quien recibe es obligatorio.");
                 mostrarVisible(lblError, true);
                 event.consume();
-            } else if (!doc.matches("[0-9A-Za-z.-]{5,30}")) {
-                lblError.setText("Ingrese un documento válido (mínimo 5 caracteres).");
+                return;
+            }
+            if (rec.length() > PaqueteService.MAX_NOMBRE_PERSONA) {
+                lblError.setText("El nombre de quien recibe no puede superar los 100 caracteres.");
                 mostrarVisible(lblError, true);
                 event.consume();
+                return;
+            }
+            String docNorm;
+            try {
+                docNorm = PaqueteService.validarCedulaObligatoria(doc);
+            } catch (IllegalArgumentException ex) {
+                lblError.setText(ex.getMessage());
+                mostrarVisible(lblError, true);
+                event.consume();
+                return;
+            }
+            docNormalizadoHolder[0] = docNorm;
+
+            if (op.esRecepcion() && op.getDocumentoDestinatario() != null && !op.getDocumentoDestinatario().isBlank()) {
+                if (!PaqueteService.cedulasCoinciden(op.getDocumentoDestinatario(), docNorm)) {
+                    boolean continuar = confirmar(
+                            "Verificación de cédula",
+                            "La cédula no coincide con la del destinatario registrado.\n\n"
+                                    + "Cédula registrada: " + op.getDocumentoDestinatario() + "\n"
+                                    + "Cédula ingresada: " + docNorm + "\n\n"
+                                    + "¿Desea continuar con la entrega y dejar constancia en observaciones?"
+                    );
+                    if (!continuar) {
+                        event.consume();
+                        return;
+                    }
+                    notaVerificacionHolder[0] = "Entrega verificada con cédula diferente (registrada: "
+                            + op.getDocumentoDestinatario() + ", recibió: " + docNorm + ")";
+                }
             }
         });
 
         dialog.setResultConverter(btn -> {
             if (btn == btnConfirmar) {
-                return new DatosEntrega(txtReceptor.getText().trim(), txtDocumento.getText().trim());
+                String docFinal = docNormalizadoHolder[0] != null
+                        ? docNormalizadoHolder[0]
+                        : PaqueteService.normalizarCedula(txtDocumento.getText());
+                return new DatosEntrega(txtReceptor.getText().trim(), docFinal, notaVerificacionHolder[0]);
             }
             return null;
         });
@@ -239,144 +267,44 @@ public final class UIHelper {
         return dialog.showAndWait();
     }
 
-    public static void mostrarDialogoExportacionExcel(Consumer<String> onEstado) {
-        if (!esAdministradorActual()) {
-            mostrarError("Acceso denegado", "Solo el Administrador tiene permiso para exportar reportes a Excel.");
+    public static void mostrarExitoExcelConAbrir(ResultadoExportacion res) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Excel Actualizado");
+        alert.setHeaderText(null);
+        alert.setContentText("Se actualizaron " + res.getTotalHojasTransportadora()
+                + " hojas de transportadoras (+ hoja Resumen) con "
+                + res.getTotalRegistros() + " registros en:\n"
+                + res.getArchivo().getAbsolutePath());
+        aplicarTemaDialogo(alert.getDialogPane());
+
+        ButtonType btnAbrir = new ButtonType("Abrir archivo", ButtonBar.ButtonData.LEFT);
+        ButtonType btnCerrar = new ButtonType("Cerrar", ButtonBar.ButtonData.OK_DONE);
+        alert.getButtonTypes().setAll(btnAbrir, btnCerrar);
+
+        Optional<ButtonType> respuesta = alert.showAndWait();
+        if (respuesta.isPresent() && respuesta.get() == btnAbrir) {
+            abrirArchivoSistema(res.getArchivo());
+        }
+    }
+
+    private static void abrirArchivoSistema(File archivo) {
+        if (archivo == null || !archivo.exists()) {
+            mostrarError("Archivo no encontrado", "No se encontró el archivo de Excel para abrirlo.");
             return;
         }
-
-        Dialog<Void> dialog = new Dialog<>();
-        dialog.setTitle("Reporte de Operaciones en Excel (RF-09)");
-        dialog.setHeaderText("Filtra por rango de fechas, revisa la vista previa y genera Registros_ARES.xlsx");
-        aplicarTemaDialogo(dialog.getDialogPane());
-        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
-
-        DatePicker dpDesde = new DatePicker(LocalDate.now(Operacion.ZONA).minusDays(7));
-        DatePicker dpHasta = new DatePicker(LocalDate.now(Operacion.ZONA));
-        Button btnVistaPrevia = new Button("Vista Previa");
-        btnVistaPrevia.getStyleClass().add("btn-info");
-        Button btnLimpiar = new Button("Todas las fechas");
-        btnLimpiar.getStyleClass().add("btn-secondary");
-        Button btnExportar = new Button("Exportar Excel");
-        btnExportar.getStyleClass().add("btn-primary");
-
-        Label lblResumen = new Label("Cargando vista previa...");
-        lblResumen.setStyle("-fx-text-fill: #B3B3B3; -fx-font-size: 12px;");
-
-        TableView<RegistroReporte> tabla = new TableView<>();
-        configurarTabla(tabla);
-        tabla.setPrefWidth(820);
-        tabla.setPrefHeight(330);
-
-        TableColumn<RegistroReporte, String> cFecha = new TableColumn<>("FECHA");
-        cFecha.setCellValueFactory(d -> new SimpleStringProperty(
-                d.getValue().getFecha() != null ? d.getValue().getFecha().format(FORMATO_FECHA) : ""));
-        TableColumn<RegistroReporte, String> cGuia = new TableColumn<>("GUÍA");
-        cGuia.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getGuia()));
-        TableColumn<RegistroReporte, String> cTrans = new TableColumn<>("TRANSPORTADORA");
-        cTrans.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getNombreTransportadora()));
-        TableColumn<RegistroReporte, String> cTipo = new TableColumn<>("TIPO");
-        cTipo.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getTipo()));
-        TableColumn<RegistroReporte, String> cDest = new TableColumn<>("DESTINATARIO");
-        cDest.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getDestinatario()));
-        TableColumn<RegistroReporte, String> cUsu = new TableColumn<>("REGISTRÓ");
-        cUsu.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getNombreUsuarioRegistro()));
-        TableColumn<RegistroReporte, String> cEstado = new TableColumn<>("ESTADO");
-        cEstado.setCellValueFactory(d -> new SimpleStringProperty(d.getValue().getEstado()));
-        configurarColumnaEstadoOperacion(cEstado);
-        TableColumn<RegistroReporte, String> cCosto = new TableColumn<>("COSTO");
-        cCosto.setCellValueFactory(d -> new SimpleStringProperty(
-                d.getValue().getCosto() != null ? CalculadoraTarifaService.formatearDinero(d.getValue().getCosto()) : "-"));
-
-        tabla.getColumns().setAll(List.of(cFecha, cGuia, cTrans, cTipo, cDest, cUsu, cEstado, cCosto));
-        ObservableList<RegistroReporte> items = FXCollections.observableArrayList();
-        tabla.setItems(items);
-
-        Runnable cargarPreview = () -> {
-            LocalDate desde = dpDesde.getValue();
-            LocalDate hasta = dpHasta.getValue();
-            if (desde != null && hasta != null && desde.isAfter(hasta)) {
-                lblResumen.setText("La fecha inicial no puede ser mayor que la fecha final.");
-                return;
+        if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            mostrarMensaje("Abrir archivo", "El entorno actual no permite abrir archivos automáticamente. Ruta:\n"
+                    + archivo.getAbsolutePath());
+            return;
+        }
+        DB_EXECUTOR.submit(() -> {
+            try {
+                Desktop.getDesktop().open(archivo);
+            } catch (IOException | UnsupportedOperationException ex) {
+                javafx.application.Platform.runLater(() ->
+                        mostrarError("No se pudo abrir el archivo",
+                                "Abre el archivo manualmente en:\n" + archivo.getAbsolutePath()));
             }
-            lblResumen.setText("Consultando registros...");
-            Task<List<RegistroReporte>> task = new Task<>() {
-                @Override
-                protected List<RegistroReporte> call() {
-                    return ExportadorExcel.consultarRegistrosParaVistaPrevia(desde, hasta);
-                }
-            };
-            task.setOnSucceeded(e -> {
-                List<RegistroReporte> lista = task.getValue();
-                items.setAll(lista);
-                BigDecimal total = BigDecimal.ZERO;
-                for (RegistroReporte r : lista) {
-                    if (r.getCosto() != null && !Operacion.CANCELADO.equals(r.getEstado())) {
-                        total = total.add(r.getCosto());
-                    }
-                }
-                lblResumen.setText("Vista previa: " + lista.size() + " operaciones | Total costos activos: "
-                        + CalculadoraTarifaService.formatearDinero(total));
-            });
-            task.setOnFailed(e -> lblResumen.setText("Error al consultar vista previa."));
-            DB_EXECUTOR.submit(task);
-        };
-
-        btnVistaPrevia.setOnAction(e -> cargarPreview.run());
-        btnLimpiar.setOnAction(e -> {
-            dpDesde.setValue(null);
-            dpHasta.setValue(null);
-            cargarPreview.run();
         });
-
-        btnExportar.setOnAction(e -> {
-            LocalDate desde = dpDesde.getValue();
-            LocalDate hasta = dpHasta.getValue();
-            if (desde != null && hasta != null && desde.isAfter(hasta)) {
-                mostrarError("Rango inválido", "La fecha inicial no puede ser mayor que la fecha final.");
-                return;
-            }
-            btnExportar.setDisable(true);
-            btnExportar.setText("Exportando...");
-            Task<ResultadoExportacion> task = new Task<>() {
-                @Override
-                protected ResultadoExportacion call() throws Exception {
-                    return ExportadorExcel.exportarDesdeBaseDeDatos(desde, hasta);
-                }
-            };
-            task.setOnSucceeded(ev -> {
-                btnExportar.setDisable(false);
-                btnExportar.setText("Exportar Excel");
-                ResultadoExportacion res = task.getValue();
-                if (onEstado != null) {
-                    onEstado.accept("Excel actualizado: " + res.getTotalRegistros() + " registros");
-                }
-                mostrarMensaje("Excel Generado",
-                        "Se generaron " + res.getTotalHojasTransportadora() + " hojas de transportadoras (+ hoja Resumen) con "
-                        + res.getTotalRegistros() + " registros en:\n" + res.getArchivo().getAbsolutePath());
-            });
-            task.setOnFailed(ev -> {
-                btnExportar.setDisable(false);
-                btnExportar.setText("Exportar Excel");
-                Throwable ex = task.getException();
-                mostrarError("Error al exportar Excel",
-                        ex != null && ex.getMessage() != null ? ex.getMessage() : "Cierra el archivo Excel e inténtalo de nuevo.");
-            });
-            DB_EXECUTOR.submit(task);
-        });
-
-        HBox barraFiltros = new HBox(10,
-                new Label("Desde:"), dpDesde,
-                new Label("Hasta:"), dpHasta,
-                btnVistaPrevia, btnLimpiar, btnExportar);
-        barraFiltros.setAlignment(Pos.CENTER_LEFT);
-
-        VBox contenedor = new VBox(12, barraFiltros, lblResumen, tabla);
-        contenedor.setPadding(new Insets(12));
-        VBox.setVgrow(tabla, Priority.ALWAYS);
-
-        dialog.getDialogPane().setContent(contenedor);
-        cargarPreview.run();
-        dialog.showAndWait();
     }
 }

@@ -16,14 +16,15 @@
                 <Label text="Transportadoras" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
                 <Pane HBox.hgrow="ALWAYS" />
                 <Button text="Nueva" styleClass="btn-secondary" onAction="#limpiarCamposTransportadora" />
-                <Button text="Activar / Desactivar" styleClass="btn-warning" onAction="#cambiarEstadoTransportadora" />
+                <Button fx:id="btnCambiarEstadoTrans" text="Activar / Desactivar" styleClass="btn-warning" onAction="#cambiarEstadoTransportadora" />
             </HBox>
 
             <TableView fx:id="tblTransportadoras" VBox.vgrow="ALWAYS">
                 <columns>
-                    <TableColumn fx:id="colTransNombre" text="NOMBRE" prefWidth="150.0" />
-                    <TableColumn fx:id="colTransServicio" text="SERVICIO" prefWidth="105.0" />
-                    <TableColumn fx:id="colTransActivo" text="ESTADO" prefWidth="95.0" />
+                    <TableColumn fx:id="colTransNombre" text="NOMBRE" prefWidth="135.0" />
+                    <TableColumn fx:id="colTransPrefijo" text="PREFIJO" prefWidth="75.0" />
+                    <TableColumn fx:id="colTransServicio" text="SERVICIO" prefWidth="95.0" />
+                    <TableColumn fx:id="colTransActivo" text="ESTADO" prefWidth="90.0" />
                 </columns>
             </TableView>
 
@@ -31,7 +32,8 @@
                 <Label fx:id="lblErrorTrans" text="" visible="false" managed="false" styleClass="texto-error" />
                 <HBox spacing="8.0">
                     <TextField fx:id="txtTransNombre" promptText="Nombre" HBox.hgrow="ALWAYS" />
-                    <ComboBox fx:id="cmbTransServicio" promptText="Servicio" prefWidth="125.0" />
+                    <TextField fx:id="txtTransPrefijo" promptText="Prefijo (ej. ENV)" prefWidth="115.0" />
+                    <ComboBox fx:id="cmbTransServicio" promptText="Servicio" prefWidth="115.0" />
                 </HBox>
                 <HBox spacing="8.0">
                     <TextField fx:id="txtTransNit" promptText="NIT" HBox.hgrow="ALWAYS" />
@@ -39,8 +41,9 @@
                 </HBox>
                 <HBox spacing="8.0" alignment="CENTER_LEFT">
                     <TextField fx:id="txtTransDireccion" promptText="Dirección" HBox.hgrow="ALWAYS" />
-                    <Button text="Guardar" styleClass="btn-primary" onAction="#guardarTransportadora" />
+                    <Button fx:id="btnGuardarTrans" text="Guardar" styleClass="btn-primary" onAction="#guardarTransportadora" />
                 </HBox>
+                <Label text="Prefijo de guía (2 a 5 letras A-Z). Cambiarlo no altera guías ya registradas." style="-fx-text-fill: #727272; -fx-font-size: 11px;" />
             </VBox>
         </VBox>
 
@@ -49,7 +52,7 @@
                 <Label fx:id="lblTituloTarifas" text="Tarifas (1 a 50 kg)" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
                 <Pane HBox.hgrow="ALWAYS" />
                 <Button text="Nueva Tarifa" styleClass="btn-secondary" onAction="#limpiarCamposTarifa" />
-                <Button text="Eliminar" styleClass="btn-danger-outline" onAction="#eliminarTarifaSeleccionada" />
+                <Button fx:id="btnEliminarTarifa" text="Eliminar" styleClass="btn-danger-outline" onAction="#eliminarTarifaSeleccionada" />
             </HBox>
 
             <TableView fx:id="tblTarifas" VBox.vgrow="ALWAYS">
@@ -66,7 +69,7 @@
                     <TextField fx:id="txtTarifaPesoMin" promptText="Desde kg (ej. 0)" HBox.hgrow="ALWAYS" />
                     <TextField fx:id="txtTarifaPesoMax" promptText="Hasta kg (máx. 50)" HBox.hgrow="ALWAYS" />
                     <TextField fx:id="txtTarifaValor" promptText="Valor flete ($)" HBox.hgrow="ALWAYS" />
-                    <Button text="Guardar Tarifa" styleClass="btn-primary" onAction="#guardarTarifa" />
+                    <Button fx:id="btnGuardarTarifa" text="Guardar Tarifa" styleClass="btn-primary" onAction="#guardarTarifa" />
                 </HBox>
                 <Label text="Cada kilogramo (1 a 50 kg) tiene su propia tarifa consecutiva + $ 2.500 de seguro fijo." style="-fx-text-fill: #727272; -fx-font-size: 11px;" />
             </VBox>

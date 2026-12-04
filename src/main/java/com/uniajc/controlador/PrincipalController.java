@@ -125,6 +125,10 @@ public class PrincipalController {
     }
 
     public void ejecutarEscrituraAsync(Runnable accionBD, Runnable alTerminarEnUI, String tituloError) {
+        ejecutarEscrituraAsync(accionBD, alTerminarEnUI, null, tituloError);
+    }
+
+    public void ejecutarEscrituraAsync(Runnable accionBD, Runnable alTerminarEnUI, Runnable alFinalizarSiempre, String tituloError) {
         iniciarIndicadorCarga();
         Task<Void> task = new Task<>() {
             @Override
@@ -135,12 +139,18 @@ public class PrincipalController {
         };
         task.setOnSucceeded(e -> {
             finalizarIndicadorCarga(null);
+            if (alFinalizarSiempre != null) {
+                alFinalizarSiempre.run();
+            }
             if (alTerminarEnUI != null) {
                 alTerminarEnUI.run();
             }
         });
         task.setOnFailed(e -> {
             finalizarIndicadorCarga(null);
+            if (alFinalizarSiempre != null) {
+                alFinalizarSiempre.run();
+            }
             Throwable ex = task.getException();
             UIHelper.mostrarError(tituloError, ex != null ? ex.getMessage() : "Error en la operación");
         });
@@ -192,6 +202,7 @@ public class PrincipalController {
             }
             vistaEnviosController.actualizarTransportadoras(lista);
             vistaRecepcionController.actualizarTransportadoras(lista);
+            vistaPaquetesController.actualizarTransportadoras(lista);
             vistaTarifasController.actualizarTransportadoras(lista);
             vistaDashboardController.refrescarTabla();
             cargarResumenDashboardAsync();
@@ -199,6 +210,11 @@ public class PrincipalController {
         });
         task.setOnFailed(e -> finalizarIndicadorCarga(null));
         UIHelper.executor().submit(task);
+    }
+
+    public void refrescarOperacionesYPaquetesAsync() {
+        cargarOperacionesAsync();
+        cargarPaquetesAsync();
     }
 
     public void cargarOperacionesAsync() {
@@ -305,6 +321,10 @@ public class PrincipalController {
 
     public List<Operacion> getOperacionesCache() {
         return operacionesCache;
+    }
+
+    public List<Transportadora> getTransportadorasCache() {
+        return transportadorasCache;
     }
 
     private void configurarPermisosRol() {

@@ -2,49 +2,81 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox spacing="18.0" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.PaquetesController">
+<VBox spacing="14.0" xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.uniajc.controlador.PaquetesController">
 
-    <HBox alignment="CENTER_LEFT">
-        <VBox HBox.hgrow="ALWAYS" spacing="2">
-            <Label text="Paquetes y Guías" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
-            <Label text="Detalle de productos contenidos en cada guía de envío o recepción." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
-        </VBox>
-        <Button text="Limpiar Campos" styleClass="btn-secondary" onAction="#limpiarCamposPaquete" />
-    </HBox>
+    <VBox spacing="2">
+        <Label text="Paquetes y Guías" style="-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;" />
+        <Label text="Consulta y corrige los productos asociados a cada guía de envío o recepción (una guía = un paquete)." style="-fx-text-fill: #B3B3B3; -fx-font-size: 13px;" />
+    </VBox>
 
-    <VBox spacing="10.0" styleClass="form-card">
+    <VBox fx:id="panelEdicionPaquete" spacing="10.0" styleClass="form-card" visible="false" managed="false">
         <HBox alignment="CENTER_LEFT" spacing="12.0">
-            <Label text="Agregar / Editar Paquete" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 14px;" />
+            <Label fx:id="lblTituloEdicionPaquete" text="Editar Paquete" style="-fx-text-fill: #1ED760; -fx-font-weight: bold; -fx-font-size: 14px;" />
             <Label fx:id="lblErrorPaquete" text="" visible="false" managed="false" styleClass="texto-error" />
         </HBox>
 
-        <HBox spacing="12.0" alignment="CENTER_LEFT">
-            <ComboBox fx:id="cmbPaqueteOperacion" promptText="Seleccione Operación / Guía" prefWidth="300.0" />
-            <TextField fx:id="txtPaqueteProducto" promptText="Nombre del Producto" HBox.hgrow="ALWAYS" />
-            <TextField fx:id="txtPaqueteCantidad" promptText="Cant." text="1" prefWidth="80.0" />
-            <TextField fx:id="txtPaqueteDescripcion" promptText="Descripción del paquete" HBox.hgrow="ALWAYS" />
-            <Button text="Guardar Paquete" styleClass="btn-primary" onAction="#guardarPaquete" />
+        <HBox spacing="10.0" alignment="CENTER_LEFT">
+            <ComboBox fx:id="cmbEditGuia" promptText="Guía asociada" prefWidth="245.0" />
+            <TextField fx:id="txtEditProducto" promptText="Nombre del producto" HBox.hgrow="ALWAYS" />
+            <TextField fx:id="txtEditCantidad" promptText="Cant." text="1" prefWidth="72.0" />
+            <TextField fx:id="txtEditDescripcion" promptText="Descripción (opcional)" HBox.hgrow="ALWAYS" />
+            <Button fx:id="btnGuardarEdicionPaquete" text="Guardar cambios" styleClass="btn-primary" minWidth="USE_PREF_SIZE" onAction="#guardarEdicionPaquete" />
+            <Button text="Cancelar" styleClass="btn-secondary" minWidth="USE_PREF_SIZE" onAction="#cancelarEdicionPaquete" />
         </HBox>
     </VBox>
 
-    <VBox spacing="12.0" VBox.vgrow="ALWAYS" styleClass="panel-card">
-        <HBox alignment="CENTER_LEFT" spacing="10.0">
-            <Label text="PAQUETES REGISTRADOS" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
-            <Pane HBox.hgrow="ALWAYS" />
-            <Button text="Filtrar por Guía Seleccionada" styleClass="btn-info" onAction="#filtrarPaquetesPorGuia" />
-            <Button text="Ver Todos" styleClass="btn-secondary" onAction="#verTodosLosPaquetes" />
-            <Button fx:id="btnEditarPaquete" text="Cargar para Editar" styleClass="btn-warning" onAction="#cargarPaqueteSeleccionado" />
-            <Button fx:id="btnEliminarPaquete" text="Eliminar Seleccionado" styleClass="btn-danger-outline" onAction="#eliminarPaqueteSeleccionado" />
-        </HBox>
+    <TabPane fx:id="tabPanePaquetes" tabClosingPolicy="UNAVAILABLE" VBox.vgrow="ALWAYS">
+        <tabs>
+            <Tab fx:id="tabEnvios" text="Envíos">
+                <VBox spacing="10.0" styleClass="panel-card" VBox.vgrow="ALWAYS">
+                    <FlowPane alignment="CENTER_LEFT" hgap="6.0" vgap="8.0">
+                        <ComboBox fx:id="cmbFiltroTransEnvios" prefWidth="150.0" />
+                        <TextField fx:id="txtFiltroGuiaEnvios" promptText="Guía (con o sin prefijo)" prefWidth="170.0" minWidth="130.0" />
+                        <TextField fx:id="txtFiltroPersonaEnvios" promptText="Buscar por nombre completo o cédula" prefWidth="230.0" minWidth="160.0" />
+                        <Button text="Limpiar" styleClass="btn-secondary" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#limpiarFiltrosEnvios" />
+                        <Button fx:id="btnEditarPaqEnvio" text="Cargar para Editar" styleClass="btn-info" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#cargarPaqueteEnvioSeleccionado" />
+                        <Button fx:id="btnEliminarPaqEnvio" text="Eliminar Seleccionado" styleClass="btn-danger-outline" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#eliminarPaqueteEnvioSeleccionado" />
+                    </FlowPane>
 
-        <TableView fx:id="tblPaquetes" VBox.vgrow="ALWAYS">
-            <columns>
-                <TableColumn fx:id="colPaqId" text="ID" prefWidth="70.0" />
-                <TableColumn fx:id="colPaqGuia" text="GUÍA ASOCIADA" prefWidth="200.0" />
-                <TableColumn fx:id="colPaqProducto" text="PRODUCTO" prefWidth="220.0" />
-                <TableColumn fx:id="colPaqDescripcion" text="DESCRIPCIÓN" prefWidth="290.0" />
-                <TableColumn fx:id="colPaqCantidad" text="CANTIDAD" prefWidth="95.0" />
-            </columns>
-        </TableView>
-    </VBox>
+                    <TableView fx:id="tblPaquetesEnvios" VBox.vgrow="ALWAYS">
+                        <columns>
+                            <TableColumn fx:id="colEnvGuia" text="GUÍA" prefWidth="125.0" />
+                            <TableColumn fx:id="colEnvTrans" text="TRANSPORTADORA" prefWidth="120.0" />
+                            <TableColumn fx:id="colEnvPersona" text="REMITENTE / DESTINATARIO" prefWidth="200.0" />
+                            <TableColumn fx:id="colEnvProducto" text="PRODUCTO" prefWidth="155.0" />
+                            <TableColumn fx:id="colEnvDescripcion" text="DESCRIPCIÓN" prefWidth="180.0" />
+                            <TableColumn fx:id="colEnvCantidad" text="CANT." prefWidth="65.0" />
+                            <TableColumn fx:id="colEnvEstado" text="ESTADO" prefWidth="105.0" />
+                        </columns>
+                    </TableView>
+                </VBox>
+            </Tab>
+
+            <Tab fx:id="tabRecepcion" text="Recepción">
+                <VBox spacing="10.0" styleClass="panel-card" VBox.vgrow="ALWAYS">
+                    <FlowPane alignment="CENTER_LEFT" hgap="6.0" vgap="8.0">
+                        <ComboBox fx:id="cmbFiltroTransRecepcion" prefWidth="150.0" />
+                        <TextField fx:id="txtFiltroGuiaRecepcion" promptText="Guía (con o sin prefijo)" prefWidth="170.0" minWidth="130.0" />
+                        <TextField fx:id="txtFiltroPersonaRecepcion" promptText="Buscar por nombre completo o cédula" prefWidth="230.0" minWidth="160.0" />
+                        <Button text="Limpiar" styleClass="btn-secondary" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#limpiarFiltrosRecepcion" />
+                        <Button fx:id="btnEditarPaqRec" text="Cargar para Editar" styleClass="btn-info" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#cargarPaqueteRecepcionSeleccionado" />
+                        <Button fx:id="btnEliminarPaqRec" text="Eliminar Seleccionado" styleClass="btn-danger-outline" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#eliminarPaqueteRecepcionSeleccionado" />
+                    </FlowPane>
+
+                    <TableView fx:id="tblPaquetesRecepcion" VBox.vgrow="ALWAYS">
+                        <columns>
+                            <TableColumn fx:id="colRecGuia" text="GUÍA" prefWidth="120.0" />
+                            <TableColumn fx:id="colRecTrans" text="TRANSPORTADORA" prefWidth="115.0" />
+                            <TableColumn fx:id="colRecDestinatario" text="DESTINATARIO" prefWidth="145.0" />
+                            <TableColumn fx:id="colRecCedula" text="CÉDULA" prefWidth="105.0" />
+                            <TableColumn fx:id="colRecProducto" text="PRODUCTO" prefWidth="145.0" />
+                            <TableColumn fx:id="colRecDescripcion" text="DESCRIPCIÓN" prefWidth="165.0" />
+                            <TableColumn fx:id="colRecCantidad" text="CANT." prefWidth="60.0" />
+                            <TableColumn fx:id="colRecEstado" text="ESTADO" prefWidth="105.0" />
+                        </columns>
+                    </TableView>
+                </VBox>
+            </Tab>
+        </tabs>
+    </TabPane>
 </VBox>

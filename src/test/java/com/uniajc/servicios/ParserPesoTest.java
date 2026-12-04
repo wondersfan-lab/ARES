@@ -48,5 +48,14 @@ class ParserPesoTest {
         IllegalArgumentException exMax = assertThrows(IllegalArgumentException.class,
                 () -> ParserPeso.parsearKg("51"));
         assertEquals("El peso máximo es 50 kg", exMax.getMessage());
+
+        // Extremos adicionales (E3): 0,09 kg, 500,01 kg, 1,,5 y solo espacios
+        IllegalArgumentException exBajoMin = assertThrows(IllegalArgumentException.class,
+                () -> ParserPeso.parsearKg("0,09"));
+        assertEquals("El peso mínimo es 0,1 kg", exBajoMin.getMessage());
+
+        assertThrows(IllegalArgumentException.class, () -> ParserPeso.parsearKg("500,01"));
+        assertThrows(IllegalArgumentException.class, () -> ParserPeso.parsearKg("1,,5"));
+        assertThrows(IllegalArgumentException.class, () -> ParserPeso.parsearKg("   "));
     }
 }

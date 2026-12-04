@@ -115,6 +115,8 @@ class ModelosTest {
                     () -> assertNotNull(operacion.getFechaHoraEntrega()));
 
             assertThrows(IllegalStateException.class, operacion::cancelar);
+            assertThrows(IllegalStateException.class,
+                    () -> operacion.marcarEntregado("Otro", "999999", 1));
         }
 
         @Test
@@ -125,6 +127,7 @@ class ModelosTest {
             assertEquals(Operacion.CANCELADO, operacion.getEstado());
             assertThrows(IllegalStateException.class,
                     () -> operacion.marcarEntregado("Carlos", "123456", 1));
+            assertThrows(IllegalStateException.class, operacion::cancelar);
         }
 
         @Test

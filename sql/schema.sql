@@ -1,7 +1,9 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-DROP SCHEMA IF EXISTS ares CASCADE;
-CREATE SCHEMA ares;
+-- ADVERTENCIA: NO descomentar ni ejecutar en producción o sobre datos existentes.
+-- DROP SCHEMA IF EXISTS ares CASCADE; borraría todas las tablas y registros del esquema ares.
+-- DROP SCHEMA IF EXISTS ares CASCADE;
+CREATE SCHEMA IF NOT EXISTS ares;
 
 CREATE TABLE ares.usuario (
     id_usuario      SERIAL       PRIMARY KEY,
@@ -24,6 +26,9 @@ CREATE TABLE ares.transportadora (
     direccion          VARCHAR(150),
     tipo_servicio      VARCHAR(20)  NOT NULL DEFAULT 'AMBOS'
                        CONSTRAINT ck_transportadora_servicio CHECK (tipo_servicio IN ('ENVIO', 'RECEPCION', 'AMBOS')),
+    prefijo_guia       VARCHAR(5)   NOT NULL
+                       CONSTRAINT uq_transportadora_prefijo_guia UNIQUE
+                       CONSTRAINT ck_transportadora_prefijo_guia CHECK (prefijo_guia ~ '^[A-Z]{2,5}$'),
     activo             BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
@@ -54,6 +59,7 @@ CREATE TABLE ares.operacion (
                            CONSTRAINT ck_operacion_estado CHECK (estado IN ('REGISTRADO', 'ENTREGADO', 'CANCELADO')),
     remitente              VARCHAR(100)  NOT NULL,
     destinatario           VARCHAR(100)  NOT NULL,
+    documento_destinatario VARCHAR(30),
     telefono_destinatario  VARCHAR(20),
     peso                   NUMERIC(8,2)  CONSTRAINT ck_operacion_peso CHECK (peso > 0),
     costo                  NUMERIC(10,2) CONSTRAINT ck_operacion_costo CHECK (costo >= 0),
@@ -142,10 +148,10 @@ INSERT INTO ares.usuario (nombre, telefono, email, usuario, contrasena_hash, rol
     ('Operador Uno',          '3001234567', 'operador1@ares.com', 'operador1', crypt('operador123', gen_salt('bf', 10)), 'OPERADOR')
 ON CONFLICT (usuario) DO NOTHING;
 
-INSERT INTO ares.transportadora (nombre, nit, telefono_contacto, direccion, tipo_servicio) VALUES
-    ('Mercado Libre', '900111222-1', '6015550101', 'Centro Logístico Norte, Cali', 'RECEPCION'),
-    ('Envía',         '800222333-2', '6025550202', 'Av. 3N # 45-20, Cali',         'ENVIO'),
-    ('Coordinadora',  '890333444-3', '6025550303', 'Calle 15 # 28-10, Cali',       'ENVIO')
+INSERT INTO ares.transportadora (nombre, nit, telefono_contacto, direccion, tipo_servicio, prefijo_guia) VALUES
+    ('Mercado Libre', '900111222-1', '6015550101', 'Centro Logístico Norte, Cali', 'RECEPCION', 'ML'),
+    ('Envía',         '800222333-2', '6025550202', 'Av. 3N # 45-20, Cali',         'ENVIO',     'ENV'),
+    ('Coordinadora',  '890333444-3', '6025550303', 'Calle 15 # 28-10, Cali',       'ENVIO',     'CRD')
 ON CONFLICT (nombre) DO NOTHING;
 
 INSERT INTO ares.tarifa (id_transportadora, peso_min, peso_max, valor)

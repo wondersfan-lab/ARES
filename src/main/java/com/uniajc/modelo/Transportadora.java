@@ -1,5 +1,7 @@
 package com.uniajc.modelo;
 
+import com.uniajc.servicios.GuiaService;
+
 public class Transportadora {
 
     public static final String SERVICIO_ENVIO = "ENVIO";
@@ -12,18 +14,26 @@ public class Transportadora {
     private String telefonoContacto;
     private String direccion;
     private String tipoServicio = SERVICIO_AMBOS;
+    private String prefijoGuia;
     private boolean activo = true;
 
     public Transportadora() {}
 
     public Transportadora(int id, String nombre, String nit, String telefonoContacto,
                           String direccion, String tipoServicio, boolean activo) {
+        this(id, nombre, nit, telefonoContacto, direccion, tipoServicio,
+                GuiaService.derivarPrefijoPorDefecto(nombre), activo);
+    }
+
+    public Transportadora(int id, String nombre, String nit, String telefonoContacto,
+                          String direccion, String tipoServicio, String prefijoGuia, boolean activo) {
         this.id = id;
         this.nombre = nombre;
         this.nit = nit;
         this.telefonoContacto = telefonoContacto;
         this.direccion = direccion;
         this.tipoServicio = tipoServicio;
+        this.prefijoGuia = prefijoGuia;
         this.activo = activo;
     }
 
@@ -44,6 +54,16 @@ public class Transportadora {
 
     public String getTipoServicio() { return tipoServicio; }
     public void setTipoServicio(String tipoServicio) { this.tipoServicio = tipoServicio; }
+
+    public String getPrefijoGuia() { return prefijoGuia; }
+    public void setPrefijoGuia(String prefijoGuia) { this.prefijoGuia = prefijoGuia; }
+
+    public String obtenerPrefijoEfectivo() {
+        if (prefijoGuia != null && !prefijoGuia.isBlank()) {
+            return GuiaService.normalizarPrefijo(prefijoGuia);
+        }
+        return GuiaService.derivarPrefijoPorDefecto(nombre);
+    }
 
     public boolean isActivo() { return activo; }
     public void setActivo(boolean activo) { this.activo = activo; }

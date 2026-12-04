@@ -135,4 +135,30 @@ class CalculadoraTarifaServiceTest {
         assertEquals("$ 2.500", CalculadoraTarifaService.formatearDinero(new BigDecimal("2500")));
         assertEquals("$ 128.100", CalculadoraTarifaService.formatearDinero(new BigDecimal("128100")));
     }
+
+    @Test
+    void rangosDeTarifaEnBordesHuecosYRedondeoHalfUp() {
+        List<Tarifa> conHueco = List.of(
+                new Tarifa(1, 2, new BigDecimal("0"), new BigDecimal("1"), new BigDecimal("8000.50")),
+                new Tarifa(2, 2, new BigDecimal("2"), new BigDecimal("3"), new BigDecimal("12800"))
+        );
+
+        // Borde superior incluido (0, 1] -> aplica tarifa 1 con HALF_UP (8001 + 2500 = 10501)
+        ResultadoCalculoTarifa borde1 = service.calcular(new BigDecimal("1"), null, null, null, conHueco);
+        assertEquals(new BigDecimal("8001"), borde1.getValorFlete());
+        assertEquals(new BigDecimal("10501"), borde1.getCostoTotal());
+
+        // Hueco entre (1, 2] -> lanza error controlado
+        IllegalArgumentException exHueco = assertThrows(IllegalArgumentException.class,
+                () -> service.calcular(new BigDecimal("1.5"), null, null, null, conHueco));
+        assertEquals(CalculadoraTarifaService.MSG_SIN_TARIFA, exHueco.getMessage());
+
+        // Borde inferior excluido (2, 3]: peso facturable 2.0 no entra en (2, 3]
+        assertThrows(IllegalArgumentException.class,
+                () -> service.calcular(new BigDecimal("2"), null, null, null, conHueco));
+
+        // Peso 2.1 -> facturable 2.5 entra en (2, 3]
+        ResultadoCalculoTarifa enSegundo = service.calcular(new BigDecimal("2.1"), null, null, null, conHueco);
+        assertEquals(new BigDecimal("15300"), enSegundo.getCostoTotal());
+    }
 }

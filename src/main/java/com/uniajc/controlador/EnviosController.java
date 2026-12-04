@@ -8,6 +8,8 @@ import com.uniajc.modelo.Tarifa;
 import com.uniajc.modelo.Transportadora;
 import com.uniajc.servicios.CalculadoraTarifaService;
 import com.uniajc.servicios.CalculadoraTarifaService.ResultadoCalculoTarifa;
+import com.uniajc.servicios.GuiaService;
+import com.uniajc.servicios.PaqueteService;
 import com.uniajc.servicios.ParserPeso;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
@@ -16,8 +18,8 @@ import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
@@ -27,10 +29,11 @@ import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.util.Duration;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +41,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class EnviosController {
 
     @FXML private ComboBox<String> cmbEnvioTransportadora;
+    @FXML private Label lblPrefijoEnvio;
     @FXML private TextField txtEnvioGuia;
     @FXML private TextField txtEnvioRemitente;
     @FXML private TextField txtEnvioDestinatario;
@@ -51,14 +55,16 @@ public class EnviosController {
     @FXML private TextField txtEnvioPaqueteNombre;
     @FXML private TextField txtEnvioPaqueteCantidad;
     @FXML private TextField txtEnvioPaqueteDescripcion;
+    @FXML private CheckBox chkMantenerPersonaEnvio;
+    @FXML private Label lblNotaPaqueteEnvio;
     @FXML private Label lblErrorPesoEnvio;
     @FXML private Label lblResumenTarifaEnvio;
     @FXML private Button btnGuardarEnvio;
     @FXML private Button btnEditarEnvio;
+    @FXML private Button btnEntregarEnvio;
+    @FXML private Button btnCancelarEnvio;
 
     @FXML private TextField txtBuscarEnvio;
-    @FXML private DatePicker dpEnvioDesde;
-    @FXML private DatePicker dpEnvioHasta;
 
     @FXML private TableView<Operacion> tblEnvios;
     @FXML private TableColumn<Operacion, String> colEnvFecha;
@@ -76,18 +82,18 @@ public class EnviosController {
 
     private final ObservableList<Operacion> listaEnvios = FXCollections.observableArrayList();
     private final Map<Integer, List<Tarifa>> cacheTarifas = new ConcurrentHashMap<>();
+    private List<Operacion> enviosBase = Collections.emptyList();
 
     private PrincipalController principal;
     private PauseTransition debounceCalculo;
     private ResultadoCalculoTarifa ultimoCalculoValido = null;
     private Operacion envioEditando = null;
+    private String numeroGuiaOriginalEdicion = null;
     private boolean ignorarEventosPeso = false;
 
     public void configurar(PrincipalController principal) {
         this.principal = principal;
 
-        boolean esAdmin = UIHelper.esAdministradorActual();
-        UIHelper.mostrarVisible(btnEditarEnvio, esAdmin);
         UIHelper.configurarTabla(tblEnvios);
 
         colEnvFecha.setCellValueFactory(d -> new SimpleStringProperty(
@@ -105,6 +111,8 @@ public class EnviosController {
         UIHelper.configurarColumnaEstadoOperacion(colEnvEstado);
         tblEnvios.setItems(listaEnvios);
 
+        txtBuscarEnvio.textProperty().addListener((obs, o, n) -> aplicarFiltroEnviosEnMemoria());
+
         configurarFormulario();
     }
 
@@ -121,6 +129,7 @@ public class EnviosController {
         } else if (!cmbEnvioTransportadora.getItems().isEmpty()) {
             cmbEnvioTransportadora.setValue(cmbEnvioTransportadora.getItems().get(0));
         }
+        actualizarEtiquetaPrefijo(principal.buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue()));
         tblEnvios.refresh();
         recalcularTarifaAutomatica(false);
     }
@@ -136,17 +145,16 @@ public class EnviosController {
     }
 
     public void actualizarOperaciones(List<Operacion> todas) {
-        if (!hayFiltrosActivos()) {
-            List<Operacion> envios = new ArrayList<>();
+        List<Operacion> envios = new ArrayList<>();
+        if (todas != null) {
             for (Operacion op : todas) {
                 if (op.esEnvio()) {
                     envios.add(op);
                 }
             }
-            listaEnvios.setAll(envios);
-        } else {
-            filtrarEnvios();
         }
+        enviosBase = List.copyOf(envios);
+        aplicarFiltroEnviosEnMemoria();
         actualizarEstadoBotonGuardar();
     }
 
@@ -168,11 +176,13 @@ public class EnviosController {
 
         cmbEnvioTransportadora.valueProperty().addListener((obs, oldVal, newVal) -> {
             Transportadora t = principal.buscarTransportadoraPorNombre(newVal);
+            actualizarEtiquetaPrefijo(t);
             if (t != null) {
                 asegurarTarifasAsync(t.getId(), () -> recalcularTarifaAutomatica(false));
             } else {
                 recalcularTarifaAutomatica(false);
             }
+            actualizarEstadoBotonGuardar();
         });
 
         txtEnvioPeso.textProperty().addListener((obs, o, n) -> {
@@ -187,6 +197,8 @@ public class EnviosController {
         txtEnvioGuia.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
         txtEnvioRemitente.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
         txtEnvioDestinatario.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
+        txtEnvioPaqueteNombre.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
+        txtEnvioPaqueteCantidad.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
 
         reiniciarVistaCalculo();
     }
@@ -345,6 +357,23 @@ public class EnviosController {
         }
     }
 
+    private void actualizarEtiquetaPrefijo(Transportadora t) {
+        if (lblPrefijoEnvio != null) {
+            lblPrefijoEnvio.setText(t != null ? t.obtenerPrefijoEfectivo() + "-" : "-");
+        }
+    }
+
+    private String resolverGuiaEnvio(Transportadora t) {
+        String entrada = txtEnvioGuia.getText() != null ? txtEnvioGuia.getText().trim() : "";
+        if (envioEditando != null
+                && envioEditando.getIdTransportadora() == t.getId()
+                && numeroGuiaOriginalEdicion != null
+                && numeroGuiaOriginalEdicion.equalsIgnoreCase(entrada)) {
+            return envioEditando.getGuia();
+        }
+        return GuiaService.construirYValidar(t.obtenerPrefijoEfectivo(), entrada);
+    }
+
     private boolean esGuiaUnica(int idTransportadora, String guia) {
         if (guia == null || guia.isBlank()) {
             return false;
@@ -364,24 +393,47 @@ public class EnviosController {
 
     private void actualizarEstadoBotonGuardar() {
         Transportadora t = principal.buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue());
-        String guia = txtEnvioGuia.getText() != null ? txtEnvioGuia.getText().trim() : "";
+        String entradaGuia = txtEnvioGuia.getText() != null ? txtEnvioGuia.getText().trim() : "";
         String remitente = txtEnvioRemitente.getText() != null ? txtEnvioRemitente.getText().trim() : "";
         String destinatario = txtEnvioDestinatario.getText() != null ? txtEnvioDestinatario.getText().trim() : "";
 
-        boolean guiaDuplicada = t != null && !guia.isEmpty() && !esGuiaUnica(t.getId(), guia);
-        if (guiaDuplicada) {
-            mostrarError("La guía " + guia + " ya está registrada para " + t.getNombre() + ".");
-        } else if (lblErrorPesoEnvio.isVisible() && lblErrorPesoEnvio.getText().startsWith("La guía ")) {
+        String guiaResuelta = null;
+        String errorGuia = null;
+        if (t != null && !entradaGuia.isEmpty()) {
+            try {
+                guiaResuelta = resolverGuiaEnvio(t);
+                if (!esGuiaUnica(t.getId(), guiaResuelta)) {
+                    errorGuia = "Esa guía ya está registrada para esta transportadora";
+                }
+            } catch (IllegalArgumentException ex) {
+                errorGuia = ex.getMessage();
+            }
+        }
+
+        if (errorGuia != null) {
+            mostrarError(errorGuia);
+        } else if (lblErrorPesoEnvio.isVisible() && esMensajeDeGuia(lblErrorPesoEnvio.getText())) {
             ocultarError();
         }
 
+        String nomPaq = txtEnvioPaqueteNombre.getText() != null ? txtEnvioPaqueteNombre.getText().trim() : "";
+        boolean productoValido = (envioEditando != null) || !nomPaq.isEmpty();
+
         boolean valido = t != null
-                && !guia.isEmpty()
-                && !guiaDuplicada
+                && guiaResuelta != null
+                && errorGuia == null
                 && !remitente.isEmpty()
                 && !destinatario.isEmpty()
+                && productoValido
                 && ultimoCalculoValido != null;
         btnGuardarEnvio.setDisable(!valido);
+    }
+
+    private boolean esMensajeDeGuia(String msg) {
+        if (msg == null) {
+            return false;
+        }
+        return msg.contains("guía") || msg.contains("prefijo");
     }
 
     @FXML
@@ -391,44 +443,57 @@ public class EnviosController {
             mostrarError("Seleccione una transportadora.");
             return;
         }
-        if (envioEditando != null && !UIHelper.esAdministradorActual()) {
-            mostrarError("Solo el Administrador puede editar envíos ya registrados.");
+        if (!t.soportaEnvios()) {
+            mostrarError("La transportadora seleccionada no está habilitada para envíos.");
             return;
         }
 
-        String guia = txtEnvioGuia.getText().trim();
-        String remitente = txtEnvioRemitente.getText().trim();
-        String destinatario = txtEnvioDestinatario.getText().trim();
-        String telefono = txtEnvioTelefonoDest.getText() != null ? txtEnvioTelefonoDest.getText().trim() : "";
+        String guia;
+        try {
+            guia = resolverGuiaEnvio(t);
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
+            return;
+        }
+        if (!esGuiaUnica(t.getId(), guia)) {
+            mostrarError("Esa guía ya está registrada para esta transportadora");
+            return;
+        }
+
+        String remitente = txtEnvioRemitente.getText() != null ? txtEnvioRemitente.getText().trim() : "";
+        String destinatario = txtEnvioDestinatario.getText() != null ? txtEnvioDestinatario.getText().trim() : "";
         String obs = txtEnvioObservaciones.getText() != null ? txtEnvioObservaciones.getText().trim() : "";
 
-        if (guia.isEmpty() || !esGuiaUnica(t.getId(), guia)) {
-            mostrarError("El número de guía es obligatorio y no debe repetirse para esta transportadora.");
-            return;
-        }
         if (remitente.isEmpty() || destinatario.isEmpty()) {
             mostrarError("Remitente y destinatario son obligatorios.");
             return;
         }
-        if (!telefono.isEmpty() && !telefono.matches("[0-9+\\-\\s]{7,20}")) {
-            mostrarError("Teléfono de destinatario inválido (use 7 a 20 dígitos).");
+        if (remitente.length() > PaqueteService.MAX_NOMBRE_PERSONA
+                || destinatario.length() > PaqueteService.MAX_NOMBRE_PERSONA) {
+            mostrarError("Remitente y destinatario no pueden superar los 100 caracteres.");
             return;
         }
 
-        String nomPaq = txtEnvioPaqueteNombre.getText() != null ? txtEnvioPaqueteNombre.getText().trim() : "";
-        String descPaq = txtEnvioPaqueteDescripcion.getText() != null ? txtEnvioPaqueteDescripcion.getText().trim() : "";
+        String telefono;
+        try {
+            telefono = PaqueteService.validarTelefonoOpcional(txtEnvioTelefonoDest.getText());
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
+            return;
+        }
+
         Paquete paqueteInicial = null;
-        if (envioEditando == null && !nomPaq.isEmpty()) {
+        if (envioEditando == null) {
+            String nomPaq;
             int cant;
             try {
-                cant = Integer.parseInt(txtEnvioPaqueteCantidad.getText().trim());
-                if (cant <= 0) {
-                    throw new NumberFormatException();
-                }
-            } catch (NumberFormatException ex) {
-                mostrarError("La cantidad del paquete inicial debe ser un entero mayor que 0.");
+                nomPaq = PaqueteService.normalizarNombreProducto(txtEnvioPaqueteNombre.getText(), Operacion.ENVIO);
+                cant = PaqueteService.validarCantidad(txtEnvioPaqueteCantidad.getText());
+            } catch (IllegalArgumentException ex) {
+                mostrarError(ex.getMessage());
                 return;
             }
+            String descPaq = txtEnvioPaqueteDescripcion.getText() != null ? txtEnvioPaqueteDescripcion.getText().trim() : "";
             paqueteInicial = new Paquete();
             paqueteInicial.setNombreProducto(nomPaq);
             paqueteInicial.setCantidad(cant);
@@ -443,8 +508,9 @@ public class EnviosController {
             dimensiones = leerDimensionesOpcionales();
             List<Tarifa> tarifas = cacheTarifas.get(t.getId());
             if (tarifas == null) {
-                tarifas = tarifaDAO.listarPorTransportadora(t.getId());
-                cacheTarifas.put(t.getId(), tarifas);
+                asegurarTarifasAsync(t.getId(), () -> recalcularTarifaAutomatica(false));
+                mostrarError("Cargando tarifas de " + t.getNombre() + ". Intenta guardar en un momento.");
+                return;
             }
             resultadoFinal = calculadoraTarifaService.calcular(
                     pesoReal, dimensiones[0], dimensiones[1], dimensiones[2], tarifas);
@@ -458,7 +524,9 @@ public class EnviosController {
         int idUsuario = UIHelper.obtenerIdUsuarioActual();
         Operacion editando = envioEditando;
         Paquete paqFinal = paqueteInicial;
+        boolean mantenerPersona = (editando == null) && chkMantenerPersonaEnvio != null && chkMantenerPersonaEnvio.isSelected();
 
+        btnGuardarEnvio.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             if (editando == null) {
                 Operacion op = new Operacion();
@@ -468,49 +536,75 @@ public class EnviosController {
                 op.setGuia(guia);
                 op.setRemitente(remitente);
                 op.setDestinatario(destinatario);
-                op.setTelefonoDestinatario(telefono.isEmpty() ? null : telefono);
+                op.setTelefonoDestinatario(telefono);
                 op.setPeso(pesoNormalizado);
                 op.setCosto(costoCalculado);
                 op.setObservaciones(obs.isEmpty() ? null : obs);
-                if (paqFinal != null) {
-                    operacionDAO.insertarConPaquetes(op, Collections.singletonList(paqFinal));
-                } else {
-                    operacionDAO.insertar(op);
-                }
+                operacionDAO.insertarConPaquetes(op, Collections.singletonList(paqFinal));
             } else {
                 editando.setIdTransportadora(t.getId());
                 editando.setGuia(guia);
                 editando.setRemitente(remitente);
                 editando.setDestinatario(destinatario);
-                editando.setTelefonoDestinatario(telefono.isEmpty() ? null : telefono);
+                editando.setTelefonoDestinatario(telefono);
                 editando.setPeso(pesoNormalizado);
                 editando.setCosto(costoCalculado);
                 editando.setObservaciones(obs.isEmpty() ? null : obs);
                 operacionDAO.actualizar(editando);
             }
         }, () -> {
-            limpiarCamposEnvio();
-            principal.cargarOperacionesAsync();
-            if (paqFinal != null) {
-                principal.cargarPaquetesAsync();
+            if (mantenerPersona) {
+                limpiarSoloPaqueteYGuia();
+            } else {
+                limpiarCamposEnvio();
             }
-        }, "Error al guardar envío");
+            principal.refrescarOperacionesYPaquetesAsync();
+        }, this::actualizarEstadoBotonGuardar, "Error al guardar envío");
+    }
+
+    private void limpiarSoloPaqueteYGuia() {
+        envioEditando = null;
+        numeroGuiaOriginalEdicion = null;
+        txtEnvioGuia.clear();
+        ignorarEventosPeso = true;
+        txtEnvioPeso.clear();
+        ignorarEventosPeso = false;
+        txtEnvioObservaciones.clear();
+        txtEnvioLargo.clear();
+        txtEnvioAncho.clear();
+        txtEnvioAlto.clear();
+        txtEnvioPaqueteNombre.clear();
+        txtEnvioPaqueteCantidad.setText("1");
+        txtEnvioPaqueteDescripcion.clear();
+        habilitarCamposProducto(true);
+        ocultarError();
+        reiniciarVistaCalculo();
+        txtEnvioGuia.requestFocus();
+    }
+
+    private void habilitarCamposProducto(boolean habilitar) {
+        txtEnvioPaqueteNombre.setDisable(!habilitar);
+        txtEnvioPaqueteCantidad.setDisable(!habilitar);
+        txtEnvioPaqueteDescripcion.setDisable(!habilitar);
+        UIHelper.mostrarVisible(lblNotaPaqueteEnvio, !habilitar);
     }
 
     @FXML
     private void cargarEnvioSeleccionado() {
-        if (!UIHelper.esAdministradorActual()) {
-            UIHelper.mostrarError("Acceso denegado", "Solo el Administrador puede editar envíos registrados.");
-            return;
-        }
         Operacion op = tblEnvios.getSelectionModel().getSelectedItem();
         if (op == null) {
             UIHelper.mostrarMensaje("Selección requerida", "Seleccione un envío de la tabla.");
             return;
         }
         envioEditando = op;
-        cmbEnvioTransportadora.setValue(principal.obtenerNombreTransportadora(op.getIdTransportadora()));
-        txtEnvioGuia.setText(op.getGuia());
+        String nombreTrans = principal.obtenerNombreTransportadora(op.getIdTransportadora());
+        cmbEnvioTransportadora.setValue(nombreTrans);
+        Transportadora t = principal.buscarTransportadoraPorNombre(nombreTrans);
+        actualizarEtiquetaPrefijo(t);
+        String prefijo = t != null ? t.obtenerPrefijoEfectivo() : "";
+        String numSeparado = GuiaService.separarNumero(op.getGuia(), prefijo);
+        numeroGuiaOriginalEdicion = numSeparado;
+        txtEnvioGuia.setText(numSeparado);
         txtEnvioRemitente.setText(op.getRemitente());
         txtEnvioDestinatario.setText(op.getDestinatario());
         txtEnvioTelefonoDest.setText(op.getTelefonoDestinatario() != null ? op.getTelefonoDestinatario() : "");
@@ -522,13 +616,16 @@ public class EnviosController {
         txtEnvioAncho.clear();
         txtEnvioAlto.clear();
         txtEnvioPaqueteNombre.clear();
+        txtEnvioPaqueteCantidad.setText("1");
         txtEnvioPaqueteDescripcion.clear();
+        habilitarCamposProducto(false);
         recalcularTarifaAutomatica(false);
     }
 
     @FXML
     private void limpiarCamposEnvio() {
         envioEditando = null;
+        numeroGuiaOriginalEdicion = null;
         txtEnvioGuia.clear();
         txtEnvioRemitente.clear();
         txtEnvioDestinatario.clear();
@@ -543,6 +640,7 @@ public class EnviosController {
         txtEnvioPaqueteNombre.clear();
         txtEnvioPaqueteCantidad.setText("1");
         txtEnvioPaqueteDescripcion.clear();
+        habilitarCamposProducto(true);
         ocultarError();
         reiniciarVistaCalculo();
     }
@@ -566,13 +664,17 @@ public class EnviosController {
         int idOp = op.getId();
         int idUsuario = UIHelper.obtenerIdUsuarioActual();
 
+        btnEntregarEnvio.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> {
-                    if (!operacionDAO.registrarEntrega(idOp, entrega.nombreReceptor(), entrega.documentoReceptor(), idUsuario)) {
+                    if (!operacionDAO.registrarEntregaConObservacion(
+                            idOp, entrega.nombreReceptor(), entrega.documentoReceptor(),
+                            idUsuario, entrega.notaVerificacion())) {
                         throw new IllegalStateException("No se pudo registrar la entrega.");
                     }
                 },
                 principal::cargarOperacionesAsync,
+                () -> btnEntregarEnvio.setDisable(false),
                 "Error al confirmar entrega"
         );
     }
@@ -592,6 +694,7 @@ public class EnviosController {
             return;
         }
         int idOp = op.getId();
+        btnCancelarEnvio.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> {
                     if (!operacionDAO.cancelar(idOp)) {
@@ -599,45 +702,51 @@ public class EnviosController {
                     }
                 },
                 principal::cargarOperacionesAsync,
+                () -> btnCancelarEnvio.setDisable(false),
                 "Error al cancelar envío"
         );
     }
 
-    private boolean hayFiltrosActivos() {
-        String txt = txtBuscarEnvio.getText() != null ? txtBuscarEnvio.getText().trim() : "";
-        return !txt.isEmpty() || dpEnvioDesde.getValue() != null || dpEnvioHasta.getValue() != null;
+    private void aplicarFiltroEnviosEnMemoria() {
+        Operacion seleccionada = tblEnvios.getSelectionModel().getSelectedItem();
+        Integer idSeleccionado = seleccionada != null ? seleccionada.getId() : null;
+
+        String texto = normalizarTexto(txtBuscarEnvio.getText());
+        List<Operacion> filtrados = new ArrayList<>();
+        for (Operacion op : enviosBase) {
+            if (texto.isEmpty() || coincideBusqueda(op, texto)) {
+                filtrados.add(op);
+            }
+        }
+        listaEnvios.setAll(filtrados);
+        if (idSeleccionado != null) {
+            for (Operacion op : listaEnvios) {
+                if (op.getId() == idSeleccionado) {
+                    tblEnvios.getSelectionModel().select(op);
+                    break;
+                }
+            }
+        }
     }
 
-    @FXML
-    private void filtrarEnvios() {
-        String guia = txtBuscarEnvio.getText();
-        LocalDate desde = dpEnvioDesde.getValue();
-        LocalDate hasta = dpEnvioHasta.getValue();
-        if (desde != null && hasta != null && desde.isAfter(hasta)) {
-            UIHelper.mostrarError("Rango inválido", "La fecha inicial no puede ser posterior a la fecha final.");
-            return;
+    private boolean coincideBusqueda(Operacion op, String textoNormalizado) {
+        return GuiaService.coincideGuia(op.getGuia(), txtBuscarEnvio.getText())
+                || normalizarTexto(op.getRemitente()).contains(textoNormalizado)
+                || normalizarTexto(op.getDestinatario()).contains(textoNormalizado);
+    }
+
+    private static String normalizarTexto(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return "";
         }
-        principal.iniciarIndicadorCarga();
-        Task<List<Operacion>> task = new Task<>() {
-            @Override
-            protected List<Operacion> call() {
-                return operacionDAO.buscarPorFiltro(guia, desde, hasta, Operacion.ENVIO, null);
-            }
-        };
-        task.setOnSucceeded(e -> {
-            listaEnvios.setAll(task.getValue());
-            principal.finalizarIndicadorCarga(null);
-        });
-        task.setOnFailed(e -> principal.finalizarIndicadorCarga(null));
-        UIHelper.executor().submit(task);
+        String sinTildes = Normalizer.normalize(texto.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return sinTildes.toLowerCase(Locale.ROOT);
     }
 
     @FXML
     private void limpiarFiltroEnvios() {
         txtBuscarEnvio.clear();
-        dpEnvioDesde.setValue(null);
-        dpEnvioHasta.setValue(null);
-        actualizarOperaciones(principal.getOperacionesCache());
     }
 
     private void mostrarError(String mensaje) {
