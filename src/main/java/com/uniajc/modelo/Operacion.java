@@ -27,6 +27,7 @@ public class Operacion {
     private String estado = REGISTRADO;
     private String remitente;
     private String destinatario;
+    private String documentoDestinatario;
     private String telefonoDestinatario;
     private BigDecimal peso;
     private BigDecimal costo;
@@ -85,6 +86,9 @@ public class Operacion {
 
     public String getDestinatario() { return destinatario; }
     public void setDestinatario(String destinatario) { this.destinatario = destinatario; }
+
+    public String getDocumentoDestinatario() { return documentoDestinatario; }
+    public void setDocumentoDestinatario(String documentoDestinatario) { this.documentoDestinatario = documentoDestinatario; }
 
     public String getTelefonoDestinatario() { return telefonoDestinatario; }
     public void setTelefonoDestinatario(String telefonoDestinatario) { this.telefonoDestinatario = telefonoDestinatario; }

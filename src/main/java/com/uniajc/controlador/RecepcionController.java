@@ -2,60 +2,70 @@ package com.uniajc.controlador;
 
 import com.uniajc.dao.OperacionDAO;
 import com.uniajc.modelo.Operacion;
+import com.uniajc.modelo.Paquete;
 import com.uniajc.modelo.Transportadora;
+import com.uniajc.servicios.GuiaService;
+import com.uniajc.servicios.PaqueteService;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
-import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
 
-import java.time.LocalDate;
+import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 public class RecepcionController {
 
     @FXML private ComboBox<String> cmbRecepcionTransportadora;
+    @FXML private Label lblPrefijoRecepcion;
     @FXML private TextField txtRecepcionGuia;
     @FXML private TextField txtRecepcionRemitente;
     @FXML private TextField txtRecepcionDestinatario;
+    @FXML private TextField txtRecepcionDocumentoDest;
     @FXML private TextField txtRecepcionTelefonoDest;
+    @FXML private TextField txtRecepcionPaqueteNombre;
+    @FXML private TextField txtRecepcionPaqueteDescripcion;
     @FXML private TextField txtRecepcionObservaciones;
+    @FXML private Label lblNotaPaqueteRecepcion;
     @FXML private Label lblErrorRecepcion;
+    @FXML private Button btnGuardarRecepcion;
     @FXML private Button btnEditarRecepcion;
+    @FXML private Button btnEntregarRecepcion;
+    @FXML private Button btnCancelarRecepcion;
 
     @FXML private TextField txtBuscarRecepcion;
-    @FXML private DatePicker dpRecepcionDesde;
-    @FXML private DatePicker dpRecepcionHasta;
 
     @FXML private TableView<Operacion> tblRecepciones;
     @FXML private TableColumn<Operacion, String> colRecFecha;
     @FXML private TableColumn<Operacion, String> colRecGuia;
     @FXML private TableColumn<Operacion, String> colRecTransportadora;
     @FXML private TableColumn<Operacion, String> colRecDestinatario;
+    @FXML private TableColumn<Operacion, String> colRecDocumento;
     @FXML private TableColumn<Operacion, String> colRecTelefono;
     @FXML private TableColumn<Operacion, String> colRecReceptor;
     @FXML private TableColumn<Operacion, String> colRecEstado;
 
     private final OperacionDAO operacionDAO = new OperacionDAO();
     private final ObservableList<Operacion> listaRecepciones = FXCollections.observableArrayList();
+    private List<Operacion> recepcionesBase = Collections.emptyList();
     private PrincipalController principal;
     private Operacion recepcionEditando = null;
+    private String numeroGuiaOriginalEdicion = null;
 
     public void configurar(PrincipalController principal) {
         this.principal = principal;
 
-        boolean esAdmin = UIHelper.esAdministradorActual();
-        UIHelper.mostrarVisible(btnEditarRecepcion, esAdmin);
         UIHelper.configurarTabla(tblRecepciones);
 
         colRecFecha.setCellValueFactory(d -> new SimpleStringProperty(
@@ -64,6 +74,9 @@ public class RecepcionController {
         colRecTransportadora.setCellValueFactory(d -> new SimpleStringProperty(
                 principal.obtenerNombreTransportadora(d.getValue().getIdTransportadora())));
         colRecDestinatario.setCellValueFactory(new PropertyValueFactory<>("destinatario"));
+        colRecDocumento.setCellValueFactory(d -> new SimpleStringProperty(
+                d.getValue().getDocumentoDestinatario() != null && !d.getValue().getDocumentoDestinatario().isBlank()
+                        ? d.getValue().getDocumentoDestinatario() : "-"));
         colRecTelefono.setCellValueFactory(d -> new SimpleStringProperty(
                 d.getValue().getTelefonoDestinatario() != null ? d.getValue().getTelefonoDestinatario() : "-"));
         colRecReceptor.setCellValueFactory(d -> {
@@ -78,6 +91,10 @@ public class RecepcionController {
 
         UIHelper.configurarColumnaEstadoOperacion(colRecEstado);
         tblRecepciones.setItems(listaRecepciones);
+
+        cmbRecepcionTransportadora.valueProperty().addListener((obs, o, n) ->
+                actualizarEtiquetaPrefijo(principal.buscarTransportadoraPorNombre(n)));
+        txtBuscarRecepcion.textProperty().addListener((obs, o, n) -> aplicarFiltroRecepcionesEnMemoria());
     }
 
     public void actualizarTransportadoras(List<Transportadora> transportadoras) {
@@ -90,22 +107,46 @@ public class RecepcionController {
         }
         if (seleccionada != null && cmbRecepcionTransportadora.getItems().contains(seleccionada)) {
             cmbRecepcionTransportadora.setValue(seleccionada);
+        } else if (!cmbRecepcionTransportadora.getItems().isEmpty()) {
+            cmbRecepcionTransportadora.setValue(cmbRecepcionTransportadora.getItems().get(0));
+        }
+        actualizarEtiquetaPrefijo(principal.buscarTransportadoraPorNombre(cmbRecepcionTransportadora.getValue()));
+        if (recepcionEditando == null
+                && (txtRecepcionRemitente.getText() == null || txtRecepcionRemitente.getText().isBlank())
+                && cmbRecepcionTransportadora.getValue() != null) {
+            txtRecepcionRemitente.setText(cmbRecepcionTransportadora.getValue());
         }
         tblRecepciones.refresh();
     }
 
     public void actualizarOperaciones(List<Operacion> todas) {
-        if (!hayFiltrosActivos()) {
-            List<Operacion> recepciones = new ArrayList<>();
+        List<Operacion> recepciones = new ArrayList<>();
+        if (todas != null) {
             for (Operacion op : todas) {
                 if (op.esRecepcion()) {
                     recepciones.add(op);
                 }
             }
-            listaRecepciones.setAll(recepciones);
-        } else {
-            filtrarRecepciones();
         }
+        recepcionesBase = List.copyOf(recepciones);
+        aplicarFiltroRecepcionesEnMemoria();
+    }
+
+    private void actualizarEtiquetaPrefijo(Transportadora t) {
+        if (lblPrefijoRecepcion != null) {
+            lblPrefijoRecepcion.setText(t != null ? t.obtenerPrefijoEfectivo() + "-" : "-");
+        }
+    }
+
+    private String resolverGuiaRecepcion(Transportadora t) {
+        String entrada = txtRecepcionGuia.getText() != null ? txtRecepcionGuia.getText().trim() : "";
+        if (recepcionEditando != null
+                && recepcionEditando.getIdTransportadora() == t.getId()
+                && numeroGuiaOriginalEdicion != null
+                && numeroGuiaOriginalEdicion.equalsIgnoreCase(entrada)) {
+            return recepcionEditando.getGuia();
+        }
+        return GuiaService.construirYValidar(t.obtenerPrefijoEfectivo(), entrada);
     }
 
     private boolean esGuiaUnicaRecepcion(int idTransportadora, String guia) {
@@ -125,43 +166,95 @@ public class RecepcionController {
     @FXML
     private void guardarRecepcion() {
         ocultarError();
-        if (recepcionEditando != null && !UIHelper.esAdministradorActual()) {
-            mostrarError("Solo el Administrador puede editar recepciones ya registradas.");
-            return;
-        }
 
         Transportadora t = principal.buscarTransportadoraPorNombre(cmbRecepcionTransportadora.getValue());
         if (t == null) {
             mostrarError("Seleccione una transportadora.");
             return;
         }
+        if (!t.soportaRecepciones()) {
+            mostrarError("La transportadora seleccionada no está habilitada para recepciones.");
+            return;
+        }
 
-        String guia = txtRecepcionGuia.getText() != null ? txtRecepcionGuia.getText().trim() : "";
-        String remitente = txtRecepcionRemitente.getText() != null ? txtRecepcionRemitente.getText().trim() : "";
-        String destinatario = txtRecepcionDestinatario.getText() != null ? txtRecepcionDestinatario.getText().trim() : "";
-        String telefono = txtRecepcionTelefonoDest.getText() != null ? txtRecepcionTelefonoDest.getText().trim() : "";
-        String obs = txtRecepcionObservaciones.getText() != null ? txtRecepcionObservaciones.getText().trim() : "";
-
-        if (guia.isEmpty()) {
-            mostrarError("El número de guía es obligatorio.");
+        String guia;
+        try {
+            guia = resolverGuiaRecepcion(t);
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
             return;
         }
         if (!esGuiaUnicaRecepcion(t.getId(), guia)) {
-            mostrarError("Ya existe una recepción con esa guía para esta transportadora.");
+            mostrarError("Esa guía ya está registrada para esta transportadora");
             return;
         }
-        if (remitente.isEmpty() || destinatario.isEmpty()) {
-            mostrarError("Remitente y destinatario son obligatorios.");
+
+        String remitente = txtRecepcionRemitente.getText() != null ? txtRecepcionRemitente.getText().trim() : "";
+        if (remitente.isEmpty()) {
+            remitente = t.getNombre();
+        }
+        String destinatario = txtRecepcionDestinatario.getText() != null ? txtRecepcionDestinatario.getText().trim() : "";
+        String docEntrada = txtRecepcionDocumentoDest.getText() != null ? txtRecepcionDocumentoDest.getText().trim() : "";
+        String obs = txtRecepcionObservaciones.getText() != null ? txtRecepcionObservaciones.getText().trim() : "";
+
+        if (destinatario.isEmpty()) {
+            mostrarError("El destinatario es obligatorio.");
             return;
         }
-        if (!telefono.isEmpty() && !telefono.matches("[0-9+\\-\\s]{7,20}")) {
-            mostrarError("Teléfono inválido (use 7 a 20 dígitos).");
+        if (remitente.length() > PaqueteService.MAX_NOMBRE_PERSONA
+                || destinatario.length() > PaqueteService.MAX_NOMBRE_PERSONA) {
+            mostrarError("Remitente y destinatario no pueden superar los 100 caracteres.");
             return;
+        }
+
+        String documentoDestinatario;
+        boolean esRecepcionAntiguaSinCedula = recepcionEditando != null
+                && (recepcionEditando.getDocumentoDestinatario() == null
+                || recepcionEditando.getDocumentoDestinatario().isBlank())
+                && docEntrada.isEmpty();
+        if (esRecepcionAntiguaSinCedula) {
+            documentoDestinatario = null;
+        } else {
+            try {
+                documentoDestinatario = PaqueteService.validarCedulaObligatoria(docEntrada);
+            } catch (IllegalArgumentException ex) {
+                mostrarError(ex.getMessage());
+                return;
+            }
+        }
+
+        String telefono;
+        try {
+            telefono = PaqueteService.validarTelefonoObligatorio(txtRecepcionTelefonoDest.getText());
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
+            return;
+        }
+
+        Paquete paqueteRecepcion = null;
+        if (recepcionEditando == null) {
+            String nombreProducto;
+            try {
+                nombreProducto = PaqueteService.normalizarNombreProducto(
+                        txtRecepcionPaqueteNombre.getText(), Operacion.RECEPCION);
+            } catch (IllegalArgumentException ex) {
+                mostrarError(ex.getMessage());
+                return;
+            }
+            String descPaq = txtRecepcionPaqueteDescripcion.getText() != null
+                    ? txtRecepcionPaqueteDescripcion.getText().trim() : "";
+            paqueteRecepcion = new Paquete();
+            paqueteRecepcion.setNombreProducto(nombreProducto);
+            paqueteRecepcion.setCantidad(1);
+            paqueteRecepcion.setDescripcion(descPaq.isEmpty() ? null : descPaq);
         }
 
         int idUsuario = UIHelper.obtenerIdUsuarioActual();
         Operacion editando = recepcionEditando;
+        Paquete paqFinal = paqueteRecepcion;
+        String remFinal = remitente;
 
+        btnGuardarRecepcion.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             if (editando == null) {
                 Operacion op = new Operacion();
@@ -169,54 +262,73 @@ public class RecepcionController {
                 op.setIdUsuario(idUsuario);
                 op.setTipo(Operacion.RECEPCION);
                 op.setGuia(guia);
-                op.setRemitente(remitente);
+                op.setRemitente(remFinal);
                 op.setDestinatario(destinatario);
-                op.setTelefonoDestinatario(telefono.isEmpty() ? null : telefono);
+                op.setDocumentoDestinatario(documentoDestinatario);
+                op.setTelefonoDestinatario(telefono);
                 op.setObservaciones(obs.isEmpty() ? null : obs);
-                operacionDAO.insertar(op);
+                operacionDAO.insertarConPaquetes(op, Collections.singletonList(paqFinal));
             } else {
                 editando.setIdTransportadora(t.getId());
                 editando.setGuia(guia);
-                editando.setRemitente(remitente);
+                editando.setRemitente(remFinal);
                 editando.setDestinatario(destinatario);
-                editando.setTelefonoDestinatario(telefono.isEmpty() ? null : telefono);
+                editando.setDocumentoDestinatario(documentoDestinatario);
+                editando.setTelefonoDestinatario(telefono);
                 editando.setObservaciones(obs.isEmpty() ? null : obs);
                 operacionDAO.actualizar(editando);
             }
         }, () -> {
             limpiarCamposRecepcion();
-            principal.cargarOperacionesAsync();
-        }, "Error al guardar recepción");
+            principal.refrescarOperacionesYPaquetesAsync();
+        }, () -> btnGuardarRecepcion.setDisable(false), "Error al guardar recepción");
+    }
+
+    private void habilitarCamposProducto(boolean habilitar) {
+        txtRecepcionPaqueteNombre.setDisable(!habilitar);
+        txtRecepcionPaqueteDescripcion.setDisable(!habilitar);
+        UIHelper.mostrarVisible(lblNotaPaqueteRecepcion, !habilitar);
     }
 
     @FXML
     private void cargarRecepcionSeleccionada() {
-        if (!UIHelper.esAdministradorActual()) {
-            UIHelper.mostrarError("Acceso denegado", "Solo el Administrador puede editar recepciones.");
-            return;
-        }
         Operacion op = tblRecepciones.getSelectionModel().getSelectedItem();
         if (op == null) {
             UIHelper.mostrarMensaje("Selección requerida", "Seleccione una recepción de la tabla.");
             return;
         }
         recepcionEditando = op;
-        cmbRecepcionTransportadora.setValue(principal.obtenerNombreTransportadora(op.getIdTransportadora()));
-        txtRecepcionGuia.setText(op.getGuia());
+        String nombreTrans = principal.obtenerNombreTransportadora(op.getIdTransportadora());
+        cmbRecepcionTransportadora.setValue(nombreTrans);
+        Transportadora t = principal.buscarTransportadoraPorNombre(nombreTrans);
+        actualizarEtiquetaPrefijo(t);
+        String prefijo = t != null ? t.obtenerPrefijoEfectivo() : "";
+        String numSeparado = GuiaService.separarNumero(op.getGuia(), prefijo);
+        numeroGuiaOriginalEdicion = numSeparado;
+        txtRecepcionGuia.setText(numSeparado);
         txtRecepcionRemitente.setText(op.getRemitente());
         txtRecepcionDestinatario.setText(op.getDestinatario());
+        txtRecepcionDocumentoDest.setText(op.getDocumentoDestinatario() != null ? op.getDocumentoDestinatario() : "");
         txtRecepcionTelefonoDest.setText(op.getTelefonoDestinatario() != null ? op.getTelefonoDestinatario() : "");
         txtRecepcionObservaciones.setText(op.getObservaciones() != null ? op.getObservaciones() : "");
+        txtRecepcionPaqueteNombre.clear();
+        txtRecepcionPaqueteDescripcion.clear();
+        habilitarCamposProducto(false);
     }
 
     @FXML
     private void limpiarCamposRecepcion() {
         recepcionEditando = null;
+        numeroGuiaOriginalEdicion = null;
         txtRecepcionGuia.clear();
-        txtRecepcionRemitente.clear();
+        txtRecepcionRemitente.setText(cmbRecepcionTransportadora.getValue() != null ? cmbRecepcionTransportadora.getValue() : "");
         txtRecepcionDestinatario.clear();
+        txtRecepcionDocumentoDest.clear();
         txtRecepcionTelefonoDest.clear();
+        txtRecepcionPaqueteNombre.clear();
+        txtRecepcionPaqueteDescripcion.clear();
         txtRecepcionObservaciones.clear();
+        habilitarCamposProducto(true);
         ocultarError();
     }
 
@@ -239,13 +351,17 @@ public class RecepcionController {
         int idOp = op.getId();
         int idUsuario = UIHelper.obtenerIdUsuarioActual();
 
+        btnEntregarRecepcion.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> {
-                    if (!operacionDAO.registrarEntrega(idOp, entrega.nombreReceptor(), entrega.documentoReceptor(), idUsuario)) {
+                    if (!operacionDAO.registrarEntregaConObservacion(
+                            idOp, entrega.nombreReceptor(), entrega.documentoReceptor(),
+                            idUsuario, entrega.notaVerificacion())) {
                         throw new IllegalStateException("No se pudo confirmar la entrega.");
                     }
                 },
                 principal::cargarOperacionesAsync,
+                () -> btnEntregarRecepcion.setDisable(false),
                 "Error al confirmar entrega"
         );
     }
@@ -265,6 +381,7 @@ public class RecepcionController {
             return;
         }
         int idOp = op.getId();
+        btnCancelarRecepcion.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> {
                     if (!operacionDAO.cancelar(idOp)) {
@@ -272,45 +389,55 @@ public class RecepcionController {
                     }
                 },
                 principal::cargarOperacionesAsync,
+                () -> btnCancelarRecepcion.setDisable(false),
                 "Error al cancelar recepción"
         );
     }
 
-    private boolean hayFiltrosActivos() {
-        String txt = txtBuscarRecepcion.getText() != null ? txtBuscarRecepcion.getText().trim() : "";
-        return !txt.isEmpty() || dpRecepcionDesde.getValue() != null || dpRecepcionHasta.getValue() != null;
+    private void aplicarFiltroRecepcionesEnMemoria() {
+        Operacion seleccionada = tblRecepciones.getSelectionModel().getSelectedItem();
+        Integer idSeleccionado = seleccionada != null ? seleccionada.getId() : null;
+
+        String texto = normalizarTexto(txtBuscarRecepcion.getText());
+        List<Operacion> filtradas = new ArrayList<>();
+        for (Operacion op : recepcionesBase) {
+            if (texto.isEmpty() || coincideBusqueda(op, texto)) {
+                filtradas.add(op);
+            }
+        }
+        listaRecepciones.setAll(filtradas);
+        if (idSeleccionado != null) {
+            for (Operacion op : listaRecepciones) {
+                if (op.getId() == idSeleccionado) {
+                    tblRecepciones.getSelectionModel().select(op);
+                    break;
+                }
+            }
+        }
     }
 
-    @FXML
-    private void filtrarRecepciones() {
-        String guia = txtBuscarRecepcion.getText();
-        LocalDate desde = dpRecepcionDesde.getValue();
-        LocalDate hasta = dpRecepcionHasta.getValue();
-        if (desde != null && hasta != null && desde.isAfter(hasta)) {
-            UIHelper.mostrarError("Rango inválido", "La fecha inicial no puede ser posterior a la fecha final.");
-            return;
+    private boolean coincideBusqueda(Operacion op, String textoNormalizado) {
+        String cedula = PaqueteService.normalizarCedula(op.getDocumentoDestinatario());
+        String busqCed = PaqueteService.normalizarCedula(txtBuscarRecepcion.getText());
+        return GuiaService.coincideGuia(op.getGuia(), txtBuscarRecepcion.getText())
+                || normalizarTexto(op.getRemitente()).contains(textoNormalizado)
+                || normalizarTexto(op.getDestinatario()).contains(textoNormalizado)
+                || normalizarTexto(op.getTelefonoDestinatario()).contains(textoNormalizado)
+                || (!busqCed.isEmpty() && !cedula.isEmpty() && cedula.contains(busqCed));
+    }
+
+    private static String normalizarTexto(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return "";
         }
-        principal.iniciarIndicadorCarga();
-        Task<List<Operacion>> task = new Task<>() {
-            @Override
-            protected List<Operacion> call() {
-                return operacionDAO.buscarPorFiltro(guia, desde, hasta, Operacion.RECEPCION, null);
-            }
-        };
-        task.setOnSucceeded(e -> {
-            listaRecepciones.setAll(task.getValue());
-            principal.finalizarIndicadorCarga(null);
-        });
-        task.setOnFailed(e -> principal.finalizarIndicadorCarga(null));
-        UIHelper.executor().submit(task);
+        String sinTildes = Normalizer.normalize(texto.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return sinTildes.toLowerCase(Locale.ROOT);
     }
 
     @FXML
     private void limpiarFiltroRecepciones() {
         txtBuscarRecepcion.clear();
-        dpRecepcionDesde.setValue(null);
-        dpRecepcionHasta.setValue(null);
-        actualizarOperaciones(principal.getOperacionesCache());
     }
 
     private void mostrarError(String msg) {

@@ -21,7 +21,7 @@ public class OperacionDAO implements BaseDAO<Operacion> {
     private static final String SCHEMA = "ares.";
     private static final String COLUMNAS =
             "id_operacion, id_transportadora, id_usuario, tipo, guia, fecha, hora, estado, "
-          + "remitente, destinatario, telefono_destinatario, peso, costo, observaciones, "
+          + "remitente, destinatario, documento_destinatario, telefono_destinatario, peso, costo, observaciones, "
           + "fecha_hora_entrega, nombre_receptor, documento_receptor, id_usuario_entrega";
 
     public record ResumenDashboard(
@@ -43,9 +43,9 @@ public class OperacionDAO implements BaseDAO<Operacion> {
     public boolean insertar(Operacion o) {
         String sql = "INSERT INTO " + SCHEMA + "operacion ("
                    + "id_transportadora, id_usuario, tipo, guia, fecha, hora, estado, "
-                   + "remitente, destinatario, telefono_destinatario, peso, costo, observaciones, "
+                   + "remitente, destinatario, documento_destinatario, telefono_destinatario, peso, costo, observaciones, "
                    + "fecha_hora_entrega, nombre_receptor, documento_receptor, id_usuario_entrega"
-                   + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id_operacion";
+                   + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id_operacion";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -58,16 +58,16 @@ public class OperacionDAO implements BaseDAO<Operacion> {
             }
             return false;
         } catch (SQLException e) {
-            throw new RuntimeException("Error al insertar operación: " + e.getMessage(), e);
+            throw traducirErrorSql(e, "No se pudo guardar la operación.");
         }
     }
 
     public boolean insertarConPaquetes(Operacion o, List<Paquete> paquetes) {
         String sqlOperacion = "INSERT INTO " + SCHEMA + "operacion ("
                 + "id_transportadora, id_usuario, tipo, guia, fecha, hora, estado, "
-                + "remitente, destinatario, telefono_destinatario, peso, costo, observaciones, "
+                + "remitente, destinatario, documento_destinatario, telefono_destinatario, peso, costo, observaciones, "
                 + "fecha_hora_entrega, nombre_receptor, documento_receptor, id_usuario_entrega"
-                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id_operacion";
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id_operacion";
         String sqlPaquete = "INSERT INTO " + SCHEMA + "paquete (id_operacion, nombre_producto, descripcion, cantidad) "
                 + "VALUES (?, ?, ?, ?) RETURNING id_paquete";
 
@@ -106,12 +106,15 @@ public class OperacionDAO implements BaseDAO<Operacion> {
                 return true;
             } catch (Exception ex) {
                 conn.rollback();
-                throw new RuntimeException("Error en transacción operación + paquetes: " + ex.getMessage(), ex);
+                if (ex instanceof SQLException sqlEx) {
+                    throw traducirErrorSql(sqlEx, "No se pudo guardar la operación con su paquete.");
+                }
+                throw new RuntimeException("No se pudo guardar la operación con su paquete.", ex);
             } finally {
                 conn.setAutoCommit(autoCommitOriginal);
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Error de conexión al insertar operación con paquetes: " + e.getMessage(), e);
+            throw traducirErrorSql(e, "Error de conexión al guardar la operación.");
         }
     }
 
@@ -119,7 +122,7 @@ public class OperacionDAO implements BaseDAO<Operacion> {
     public boolean actualizar(Operacion o) {
         String sql = "UPDATE " + SCHEMA + "operacion SET "
                    + "id_transportadora = ?, id_usuario = ?, tipo = ?, guia = ?, fecha = ?, hora = ?, "
-                   + "estado = ?, remitente = ?, destinatario = ?, telefono_destinatario = ?, "
+                   + "estado = ?, remitente = ?, destinatario = ?, documento_destinatario = ?, telefono_destinatario = ?, "
                    + "peso = ?, costo = ?, observaciones = ?, fecha_hora_entrega = ?, "
                    + "nombre_receptor = ?, documento_receptor = ?, id_usuario_entrega = ? "
                    + "WHERE id_operacion = ?";
@@ -127,23 +130,30 @@ public class OperacionDAO implements BaseDAO<Operacion> {
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             asignarParametros(ps, o);
-            ps.setInt(18, o.getId());
+            ps.setInt(19, o.getId());
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new RuntimeException("Error al actualizar operación: " + e.getMessage(), e);
+            throw traducirErrorSql(e, "No se pudo actualizar la operación.");
         }
     }
 
     public boolean registrarEntrega(int idOperacion, String nombreReceptor, String documentoReceptor, int idUsuarioEntrega) {
+        return registrarEntregaConObservacion(idOperacion, nombreReceptor, documentoReceptor, idUsuarioEntrega, null);
+    }
+
+    public boolean registrarEntregaConObservacion(int idOperacion, String nombreReceptor, String documentoReceptor,
+                                                  int idUsuarioEntrega, String notaAdicional) {
         if (nombreReceptor == null || nombreReceptor.isBlank()) {
             throw new IllegalArgumentException("El nombre de quien recibe es obligatorio");
         }
         if (documentoReceptor == null || documentoReceptor.isBlank()) {
             throw new IllegalArgumentException("El documento de quien recibe es obligatorio");
         }
+        boolean conNota = notaAdicional != null && !notaAdicional.isBlank();
         String sql = "UPDATE " + SCHEMA + "operacion "
                    + "SET estado = 'ENTREGADO', fecha_hora_entrega = now(), "
-                   + "nombre_receptor = ?, documento_receptor = ?, id_usuario_entrega = ? "
+                   + "nombre_receptor = ?, documento_receptor = ?, id_usuario_entrega = ?"
+                   + (conNota ? ", observaciones = CASE WHEN COALESCE(TRIM(observaciones), '') = '' THEN ? ELSE observaciones || ' | ' || ? END " : " ")
                    + "WHERE id_operacion = ? AND estado = 'REGISTRADO'";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -151,10 +161,17 @@ public class OperacionDAO implements BaseDAO<Operacion> {
             ps.setString(1, nombreReceptor.trim());
             ps.setString(2, documentoReceptor.trim());
             ps.setInt(3, idUsuarioEntrega);
-            ps.setInt(4, idOperacion);
+            if (conNota) {
+                String nota = notaAdicional.trim();
+                ps.setString(4, nota);
+                ps.setString(5, nota);
+                ps.setInt(6, idOperacion);
+            } else {
+                ps.setInt(4, idOperacion);
+            }
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new RuntimeException("Error al registrar entrega: " + e.getMessage(), e);
+            throw new RuntimeException("No se pudo registrar la entrega.", e);
         }
     }
 
@@ -196,8 +213,12 @@ public class OperacionDAO implements BaseDAO<Operacion> {
     }
 
     public List<Operacion> buscarPorGuia(String guia) {
-        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "operacion WHERE guia ILIKE ? ORDER BY fecha DESC, hora DESC, id_operacion DESC";
-        return consultarLista(sql, "%" + (guia != null ? guia.trim() : "") + "%");
+        String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "operacion WHERE guia ILIKE ? ESCAPE '\\' ORDER BY fecha DESC, hora DESC, id_operacion DESC";
+        String escapado = (guia != null ? guia.trim() : "")
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return consultarLista(sql, "%" + escapado + "%");
     }
 
     public List<Operacion> listarPorFecha(LocalDate fecha) {
@@ -214,8 +235,13 @@ public class OperacionDAO implements BaseDAO<Operacion> {
         List<Object> params = new ArrayList<>();
 
         if (guiaParcial != null && !guiaParcial.isBlank()) {
-            sql.append(" AND (guia ILIKE ? OR remitente ILIKE ? OR destinatario ILIKE ?)");
-            String patron = "%" + guiaParcial.trim() + "%";
+            sql.append(" AND (guia ILIKE ? ESCAPE '\\' OR remitente ILIKE ? ESCAPE '\\' OR destinatario ILIKE ? ESCAPE '\\' OR COALESCE(documento_destinatario, '') ILIKE ? ESCAPE '\\')");
+            String escapado = guiaParcial.trim()
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            String patron = "%" + escapado + "%";
+            params.add(patron);
             params.add(patron);
             params.add(patron);
             params.add(patron);
@@ -261,6 +287,33 @@ public class OperacionDAO implements BaseDAO<Operacion> {
     public List<Operacion> listarTodos() {
         String sql = "SELECT " + COLUMNAS + " FROM " + SCHEMA + "operacion ORDER BY fecha DESC, hora DESC, id_operacion DESC";
         return consultarLista(sql, null);
+    }
+
+    public int contarPorTransportadoraYTipo(int idTransportadora, String tipo) {
+        String sql = "SELECT COUNT(*) FROM " + SCHEMA + "operacion WHERE id_transportadora = ? AND tipo = ?";
+        try (Connection conn = ConexionPostgresDatabase.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idTransportadora);
+            ps.setString(2, tipo);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al verificar operaciones de la transportadora.", e);
+        }
+    }
+
+    public int contarActivasPorTransportadora(int idTransportadora) {
+        String sql = "SELECT COUNT(*) FROM " + SCHEMA + "operacion WHERE id_transportadora = ? AND estado = 'REGISTRADO'";
+        try (Connection conn = ConexionPostgresDatabase.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idTransportadora);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            throw new RuntimeException("Error al verificar operaciones activas de la transportadora.", e);
+        }
     }
 
     public ResumenDashboard obtenerResumenDashboard() {
@@ -347,17 +400,18 @@ public class OperacionDAO implements BaseDAO<Operacion> {
         ps.setString(7, o.getEstado());
         ps.setString(8, o.getRemitente());
         ps.setString(9, o.getDestinatario());
-        ps.setString(10, o.getTelefonoDestinatario());
-        ps.setBigDecimal(11, o.getPeso());
-        ps.setBigDecimal(12, o.getCosto());
-        ps.setString(13, o.getObservaciones());
-        ps.setObject(14, o.getFechaHoraEntrega());
-        ps.setString(15, o.getNombreReceptor());
-        ps.setString(16, o.getDocumentoReceptor());
+        ps.setString(10, o.getDocumentoDestinatario());
+        ps.setString(11, o.getTelefonoDestinatario());
+        ps.setBigDecimal(12, o.getPeso());
+        ps.setBigDecimal(13, o.getCosto());
+        ps.setString(14, o.getObservaciones());
+        ps.setObject(15, o.getFechaHoraEntrega());
+        ps.setString(16, o.getNombreReceptor());
+        ps.setString(17, o.getDocumentoReceptor());
         if (o.getIdUsuarioEntrega() != null) {
-            ps.setInt(17, o.getIdUsuarioEntrega());
+            ps.setInt(18, o.getIdUsuarioEntrega());
         } else {
-            ps.setNull(17, Types.INTEGER);
+            ps.setNull(18, Types.INTEGER);
         }
     }
 
@@ -373,6 +427,7 @@ public class OperacionDAO implements BaseDAO<Operacion> {
         o.setEstado(rs.getString("estado"));
         o.setRemitente(rs.getString("remitente"));
         o.setDestinatario(rs.getString("destinatario"));
+        o.setDocumentoDestinatario(rs.getString("documento_destinatario"));
         o.setTelefonoDestinatario(rs.getString("telefono_destinatario"));
         o.setPeso(rs.getBigDecimal("peso"));
         o.setCosto(rs.getBigDecimal("costo"));
@@ -382,5 +437,20 @@ public class OperacionDAO implements BaseDAO<Operacion> {
         o.setDocumentoReceptor(rs.getString("documento_receptor"));
         o.setIdUsuarioEntrega(rs.getObject("id_usuario_entrega", Integer.class));
         return o;
+    }
+
+    private RuntimeException traducirErrorSql(SQLException e, String mensajeDefault) {
+        SQLException actual = e;
+        while (actual != null) {
+            if ("23505".equals(actual.getSQLState())) {
+                String msg = actual.getMessage() != null ? actual.getMessage().toLowerCase() : "";
+                if (msg.contains("uq_operacion_guia") || msg.contains("guia")) {
+                    return new IllegalStateException("Esa guía ya está registrada para esta transportadora", actual);
+                }
+                return new IllegalStateException("Ya existe un registro duplicado en la base de datos.", actual);
+            }
+            actual = actual.getNextException();
+        }
+        return new RuntimeException(mensajeDefault, e);
     }
 }

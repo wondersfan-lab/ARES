@@ -162,6 +162,76 @@ BEGIN
     RAISE NOTICE 'OK PRUEBA 7: Tarifas consecutivas 1-50 kg validadas (11kg=$%, 50kg=$%).', v_valor_11kg, v_valor_50kg;
 END $$;
 
+DO $$
+DECLARE
+    v_bloqueado_chk BOOLEAN := FALSE;
+    v_bloqueado_uq  BOOLEAN := FALSE;
+BEGIN
+    -- Prefijo inválido (minúsculas / números / < 2 chars) debe fallar CHECK
+    BEGIN
+        INSERT INTO ares.transportadora (nombre, tipo_servicio, prefijo_guia)
+        VALUES ('Prueba Prefijo Malo', 'ENVIO', 'e1');
+    EXCEPTION
+        WHEN check_violation THEN
+            v_bloqueado_chk := TRUE;
+    END;
+
+    IF NOT v_bloqueado_chk THEN
+        RAISE EXCEPTION 'FALLO PRUEBA 8A: Se permitió un prefijo_guia inválido (e1)';
+    END IF;
+
+    -- Prefijo duplicado ('ENV') debe fallar UNIQUE
+    BEGIN
+        INSERT INTO ares.transportadora (nombre, tipo_servicio, prefijo_guia)
+        VALUES ('Prueba Prefijo Duplicado', 'ENVIO', 'ENV');
+    EXCEPTION
+        WHEN unique_violation THEN
+            v_bloqueado_uq := TRUE;
+    END;
+
+    IF NOT v_bloqueado_uq THEN
+        RAISE EXCEPTION 'FALLO PRUEBA 8B: Se permitió un prefijo_guia duplicado (ENV)';
+    END IF;
+
+    RAISE NOTICE 'OK PRUEBA 8: Restricciones CHECK y UNIQUE de prefijo_guia validadas.';
+END $$;
+
+DO $$
+DECLARE
+    v_id_ml    INT;
+    v_id_admin INT;
+    v_id_op    INT;
+    v_doc      VARCHAR(30);
+BEGIN
+    SELECT id_transportadora INTO v_id_ml FROM ares.transportadora WHERE nombre = 'Mercado Libre';
+    SELECT id_usuario INTO v_id_admin FROM ares.usuario WHERE usuario = 'admin';
+
+    -- Recepción con documento_destinatario poblado
+    INSERT INTO ares.operacion (
+        id_transportadora, id_usuario, tipo, guia, remitente, destinatario,
+        documento_destinatario, telefono_destinatario
+    ) VALUES (
+        v_id_ml, v_id_admin, 'RECEPCION', 'ML-TESTDOC999', 'Mercado Libre', 'Cliente Prueba',
+        '1144098712', '3001112233'
+    ) RETURNING id_operacion INTO v_id_op;
+
+    SELECT documento_destinatario INTO v_doc FROM ares.operacion WHERE id_operacion = v_id_op;
+    IF v_doc IS DISTINCT FROM '1144098712' THEN
+        RAISE EXCEPTION 'FALLO PRUEBA 9A: documento_destinatario esperado 1144098712, obtenido %', v_doc;
+    END IF;
+
+    -- Recepción antigua con documento_destinatario NULL debe permitirse en la base
+    INSERT INTO ares.operacion (
+        id_transportadora, id_usuario, tipo, guia, remitente, destinatario,
+        documento_destinatario, telefono_destinatario
+    ) VALUES (
+        v_id_ml, v_id_admin, 'RECEPCION', 'ML-TESTNULL999', 'Mercado Libre', 'Cliente Antiguo',
+        NULL, '3001112233'
+    );
+
+    RAISE NOTICE 'OK PRUEBA 9: Columna documento_destinatario (con valor y NULL) validada.';
+END $$;
+
 ROLLBACK;
 
 SELECT 'usuario' AS tabla, COUNT(*) AS registros FROM ares.usuario

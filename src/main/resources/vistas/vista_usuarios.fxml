@@ -25,7 +25,7 @@
             <TextField fx:id="txtUsuTelefono" promptText="Teléfono" prefWidth="125.0" />
             <TextField fx:id="txtUsuEmail" promptText="Email" HBox.hgrow="ALWAYS" />
             <ComboBox fx:id="cmbUsuRol" promptText="Rol" prefWidth="145.0" />
-            <Button text="Guardar Usuario" styleClass="btn-primary" onAction="#guardarUsuario" />
+            <Button fx:id="btnGuardarUsuario" text="Guardar Usuario" styleClass="btn-primary" onAction="#guardarUsuario" />
         </HBox>
     </VBox>
 
@@ -34,7 +34,7 @@
             <Label text="USUARIOS DEL SISTEMA" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
             <Pane HBox.hgrow="ALWAYS" />
             <Button text="Cargar para Editar" styleClass="btn-info" onAction="#cargarUsuarioSeleccionado" />
-            <Button text="Activar / Desactivar" styleClass="btn-warning" onAction="#cambiarEstadoUsuarioSeleccionado" />
+            <Button fx:id="btnCambiarEstadoUsuario" text="Activar / Desactivar" styleClass="btn-warning" onAction="#cambiarEstadoUsuarioSeleccionado" />
         </HBox>
 
         <TableView fx:id="tblUsuarios" VBox.vgrow="ALWAYS">

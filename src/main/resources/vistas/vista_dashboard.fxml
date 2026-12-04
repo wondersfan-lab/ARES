@@ -68,29 +68,23 @@
         <HBox alignment="CENTER_LEFT" spacing="10">
             <FontIcon iconLiteral="fas-list-alt" iconSize="14" iconColor="#1DB954"/>
             <Label text="HISTORIAL DE OPERACIONES" style="-fx-text-fill: white; -fx-font-size: 12px; -fx-font-weight: bold;" />
-            <Pane HBox.hgrow="ALWAYS" />
-            <Button fx:id="btnReporteExcel" text=" Reporte Excel" styleClass="btn-success-outline" onAction="#abrirReporteExcel">
-                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
-            </Button>
-            <Button text=" Confirmar Entrega" styleClass="btn-success-outline" onAction="#entregarSeleccionada">
-                <graphic><FontIcon iconLiteral="fas-check" iconSize="12" iconColor="#1ED760"/></graphic>
-            </Button>
-            <Button text=" Cancelar Operación" styleClass="btn-warning" onAction="#cancelarSeleccionada">
-                <graphic><FontIcon iconLiteral="fas-ban" iconSize="12" iconColor="#F59B23"/></graphic>
-            </Button>
         </HBox>
 
-        <HBox alignment="CENTER_LEFT" spacing="10">
-            <TextField fx:id="txtBuscarGuia" promptText="Buscar por guía, remitente o destinatario..." HBox.hgrow="ALWAYS" onAction="#aplicarFiltros" />
-            <DatePicker fx:id="dpFechaDesde" promptText="Desde" prefWidth="135.0" />
-            <DatePicker fx:id="dpFechaHasta" promptText="Hasta" prefWidth="135.0" />
-            <ComboBox fx:id="cmbFiltroTipo" prefWidth="125.0" />
-            <ComboBox fx:id="cmbFiltroEstado" prefWidth="135.0" />
-            <Button text=" Filtrar" styleClass="btn-info" onAction="#aplicarFiltros">
-                <graphic><FontIcon iconLiteral="fas-search" iconSize="12" iconColor="#38BDF8"/></graphic>
+        <FlowPane alignment="CENTER_LEFT" hgap="6.0" vgap="8.0">
+            <TextField fx:id="txtBuscarGuia" promptText="Buscar por guía, remitente o destinatario..." prefWidth="190.0" minWidth="150.0" />
+            <ComboBox fx:id="cmbFiltroTipo" prefWidth="98.0" />
+            <ComboBox fx:id="cmbFiltroEstado" prefWidth="110.0" />
+            <Button text="Limpiar" styleClass="btn-secondary" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#limpiarFiltros" />
+            <Button fx:id="btnReporteExcel" text=" Actualizar Excel" styleClass="btn-success-outline" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#abrirReporteExcel">
+                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="13" iconColor="#1ED760"/></graphic>
             </Button>
-            <Button text="Limpiar" styleClass="btn-secondary" onAction="#limpiarFiltros" />
-        </HBox>
+            <Button fx:id="btnConfirmarEntrega" text=" Confirmar Entrega" styleClass="btn-success-outline" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#entregarSeleccionada">
+                <graphic><FontIcon iconLiteral="fas-check" iconSize="12" iconColor="#1ED760"/></graphic>
+            </Button>
+            <Button fx:id="btnCancelarOperacion" text=" Cancelar Operación" styleClass="btn-warning" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#cancelarSeleccionada">
+                <graphic><FontIcon iconLiteral="fas-ban" iconSize="12" iconColor="#F59B23"/></graphic>
+            </Button>
+        </FlowPane>
 
         <TableView fx:id="tblOperaciones" VBox.vgrow="ALWAYS">
             <columns>

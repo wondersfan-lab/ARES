@@ -42,7 +42,7 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
             }
             return false;
         } catch (SQLException e) {
-            throw new RuntimeException("Error al insertar usuario: " + e.getMessage(), e);
+            throw traducirErrorSql(e, "No se pudo insertar el usuario.");
         }
     }
 
@@ -78,7 +78,7 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
 
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new RuntimeException("Error al actualizar usuario: " + e.getMessage(), e);
+            throw traducirErrorSql(e, "No se pudo actualizar el usuario.");
         }
     }
 
@@ -201,5 +201,16 @@ public class UsuarioDAO implements BaseDAO<Usuario> {
         u.setRol(rs.getString("rol"));
         u.setActivo(rs.getBoolean("activo"));
         return u;
+    }
+
+    private RuntimeException traducirErrorSql(SQLException e, String mensajeDefault) {
+        if ("23505".equals(e.getSQLState())) {
+            String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
+            if (msg.contains("email")) {
+                return new IllegalStateException("Ese correo electrónico ya está registrado.", e);
+            }
+            return new IllegalStateException("Ese usuario (login) ya está registrado.", e);
+        }
+        return new RuntimeException(mensajeDefault, e);
     }
 }

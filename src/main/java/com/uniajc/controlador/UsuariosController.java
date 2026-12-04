@@ -5,6 +5,7 @@ import com.uniajc.modelo.Usuario;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
@@ -23,6 +24,8 @@ public class UsuariosController {
     @FXML private TextField txtUsuTelefono;
     @FXML private TextField txtUsuEmail;
     @FXML private ComboBox<String> cmbUsuRol;
+    @FXML private Button btnGuardarUsuario;
+    @FXML private Button btnCambiarEstadoUsuario;
     @FXML private Label lblErrorUsuario;
 
     @FXML private TableView<Usuario> tblUsuarios;
@@ -79,6 +82,22 @@ public class UsuariosController {
             mostrarError("Nombre y usuario (login) son obligatorios.");
             return;
         }
+        if (nombre.length() > 100) {
+            mostrarError("El nombre no puede superar los 100 caracteres.");
+            return;
+        }
+        if (login.length() > 50) {
+            mostrarError("El usuario (login) no puede superar los 50 caracteres.");
+            return;
+        }
+        if (!tel.isEmpty() && tel.length() > 20) {
+            mostrarError("El teléfono no puede superar los 20 caracteres.");
+            return;
+        }
+        if (!email.isEmpty() && email.length() > 100) {
+            mostrarError("El correo electrónico no puede superar los 100 caracteres.");
+            return;
+        }
         if (usuarioEditando == null && pass.length() < 6) {
             mostrarError("La contraseña es obligatoria y debe tener al menos 6 caracteres.");
             return;
@@ -97,6 +116,7 @@ public class UsuariosController {
         }
 
         Usuario editando = usuarioEditando;
+        btnGuardarUsuario.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             if (editando == null) {
                 Usuario u = new Usuario();
@@ -120,11 +140,14 @@ public class UsuariosController {
         }, () -> {
             limpiarCamposUsuario();
             principal.cargarUsuariosAsync();
-        }, "Error al guardar usuario");
+        }, () -> btnGuardarUsuario.setDisable(false), "Error al guardar usuario");
     }
 
     @FXML
     private void cargarUsuarioSeleccionado() {
+        if (!UIHelper.esAdministradorActual()) {
+            return;
+        }
         Usuario u = tblUsuarios.getSelectionModel().getSelectedItem();
         if (u == null) {
             UIHelper.mostrarMensaje("Selección requerida", "Seleccione un usuario de la tabla.");
@@ -169,9 +192,11 @@ public class UsuariosController {
         }
         boolean nuevoEstado = !u.isActivo();
         int id = u.getId();
+        btnCambiarEstadoUsuario.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> usuarioDAO.cambiarEstadoActivo(id, nuevoEstado),
                 principal::cargarUsuariosAsync,
+                () -> btnCambiarEstadoUsuario.setDisable(false),
                 "Error al cambiar estado del usuario"
         );
     }

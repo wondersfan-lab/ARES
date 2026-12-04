@@ -13,12 +13,12 @@ import java.util.List;
 public class TransportadoraDAO implements BaseDAO<Transportadora> {
 
     private static final String SCHEMA = "ares.";
-    private static final String COLUMNAS = "id_transportadora, nombre, nit, telefono_contacto, direccion, tipo_servicio, activo";
+    private static final String COLUMNAS = "id_transportadora, nombre, nit, telefono_contacto, direccion, tipo_servicio, prefijo_guia, activo";
 
     @Override
     public boolean insertar(Transportadora t) {
-        String sql = "INSERT INTO " + SCHEMA + "transportadora (nombre, nit, telefono_contacto, direccion, tipo_servicio, activo) "
-                   + "VALUES (?, ?, ?, ?, ?, ?) RETURNING id_transportadora";
+        String sql = "INSERT INTO " + SCHEMA + "transportadora (nombre, nit, telefono_contacto, direccion, tipo_servicio, prefijo_guia, activo) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id_transportadora";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -27,7 +27,8 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
             ps.setString(3, t.getTelefonoContacto());
             ps.setString(4, t.getDireccion());
             ps.setString(5, t.getTipoServicio());
-            ps.setBoolean(6, t.isActivo());
+            ps.setString(6, t.obtenerPrefijoEfectivo());
+            ps.setBoolean(7, t.isActivo());
 
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
@@ -37,14 +38,14 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
             }
             return false;
         } catch (SQLException e) {
-            throw new RuntimeException("Error al insertar transportadora: " + e.getMessage(), e);
+            throw traducirErrorSql(e, "No se pudo insertar la transportadora.");
         }
     }
 
     @Override
     public boolean actualizar(Transportadora t) {
         String sql = "UPDATE " + SCHEMA + "transportadora SET nombre = ?, nit = ?, telefono_contacto = ?, "
-                   + "direccion = ?, tipo_servicio = ?, activo = ? WHERE id_transportadora = ?";
+                   + "direccion = ?, tipo_servicio = ?, prefijo_guia = ?, activo = ? WHERE id_transportadora = ?";
         try (Connection conn = ConexionPostgresDatabase.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
@@ -53,12 +54,13 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
             ps.setString(3, t.getTelefonoContacto());
             ps.setString(4, t.getDireccion());
             ps.setString(5, t.getTipoServicio());
-            ps.setBoolean(6, t.isActivo());
-            ps.setInt(7, t.getId());
+            ps.setString(6, t.obtenerPrefijoEfectivo());
+            ps.setBoolean(7, t.isActivo());
+            ps.setInt(8, t.getId());
 
             return ps.executeUpdate() > 0;
         } catch (SQLException e) {
-            throw new RuntimeException("Error al actualizar transportadora: " + e.getMessage(), e);
+            throw traducirErrorSql(e, "No se pudo actualizar la transportadora.");
         }
     }
 
@@ -155,7 +157,22 @@ public class TransportadoraDAO implements BaseDAO<Transportadora> {
         t.setTelefonoContacto(rs.getString("telefono_contacto"));
         t.setDireccion(rs.getString("direccion"));
         t.setTipoServicio(rs.getString("tipo_servicio"));
+        t.setPrefijoGuia(rs.getString("prefijo_guia"));
         t.setActivo(rs.getBoolean("activo"));
         return t;
+    }
+
+    private RuntimeException traducirErrorSql(SQLException e, String mensajeDefault) {
+        if ("23505".equals(e.getSQLState())) {
+            String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
+            if (msg.contains("prefijo_guia")) {
+                return new IllegalStateException("Ese prefijo de guía ya está asignado a otra transportadora.", e);
+            }
+            if (msg.contains("nit")) {
+                return new IllegalStateException("Ya existe una transportadora con ese NIT.", e);
+            }
+            return new IllegalStateException("Ya existe una transportadora con ese nombre.", e);
+        }
+        return new RuntimeException(mensajeDefault, e);
     }
 }

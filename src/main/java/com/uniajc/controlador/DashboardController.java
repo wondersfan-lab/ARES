@@ -4,6 +4,10 @@ import com.uniajc.dao.OperacionDAO;
 import com.uniajc.dao.OperacionDAO.ResumenDashboard;
 import com.uniajc.modelo.Operacion;
 import com.uniajc.servicios.CalculadoraTarifaService;
+import com.uniajc.servicios.ExportadorExcel;
+import com.uniajc.servicios.ExportadorExcel.ResultadoExportacion;
+import com.uniajc.servicios.GuiaService;
+import com.uniajc.servicios.PaqueteService;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -11,17 +15,21 @@ import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.control.cell.PropertyValueFactory;
 
+import java.io.IOException;
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DashboardController {
 
@@ -30,10 +38,10 @@ public class DashboardController {
     @FXML private Label lblTotalTransportadoras;
     @FXML private Label lblIngresosTotales;
     @FXML private Button btnReporteExcel;
+    @FXML private Button btnConfirmarEntrega;
+    @FXML private Button btnCancelarOperacion;
 
     @FXML private TextField txtBuscarGuia;
-    @FXML private DatePicker dpFechaDesde;
-    @FXML private DatePicker dpFechaHasta;
     @FXML private ComboBox<String> cmbFiltroTipo;
     @FXML private ComboBox<String> cmbFiltroEstado;
 
@@ -49,12 +57,14 @@ public class DashboardController {
 
     private final OperacionDAO operacionDAO = new OperacionDAO();
     private final ObservableList<Operacion> listaOperaciones = FXCollections.observableArrayList();
+    private final AtomicBoolean exportandoExcel = new AtomicBoolean(false);
+    private List<Operacion> operacionesBase = Collections.emptyList();
+    private boolean actualizandoFiltros = false;
     private PrincipalController principal;
 
     public void configurar(PrincipalController principal) {
         this.principal = principal;
 
-        UIHelper.mostrarVisible(btnReporteExcel, UIHelper.esAdministradorActual());
         UIHelper.configurarTabla(tblOperaciones);
 
         cmbFiltroTipo.getItems().setAll("TODOS", Operacion.ENVIO, Operacion.RECEPCION);
@@ -77,6 +87,22 @@ public class DashboardController {
         UIHelper.configurarColumnaEstadoOperacion(colEstado);
         UIHelper.configurarColumnaDinero(colCostoTotal);
         tblOperaciones.setItems(listaOperaciones);
+
+        txtBuscarGuia.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltrosEnMemoria();
+            }
+        });
+        cmbFiltroTipo.valueProperty().addListener((obs, oldVal, newVal) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltrosEnMemoria();
+            }
+        });
+        cmbFiltroEstado.valueProperty().addListener((obs, oldVal, newVal) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltrosEnMemoria();
+            }
+        });
     }
 
     public void actualizarResumenKPI(ResumenDashboard resumen) {
@@ -90,24 +116,65 @@ public class DashboardController {
     }
 
     public void actualizarOperaciones(List<Operacion> operaciones) {
-        if (!hayFiltrosActivos()) {
-            listaOperaciones.setAll(operaciones);
-        } else {
-            aplicarFiltros();
-        }
+        operacionesBase = (operaciones != null) ? List.copyOf(operaciones) : Collections.emptyList();
+        aplicarFiltrosEnMemoria();
     }
 
     public void refrescarTabla() {
         tblOperaciones.refresh();
     }
 
-    private boolean hayFiltrosActivos() {
-        String texto = txtBuscarGuia.getText() != null ? txtBuscarGuia.getText().trim() : "";
-        return !texto.isEmpty()
-                || dpFechaDesde.getValue() != null
-                || dpFechaHasta.getValue() != null
-                || !"TODOS".equals(cmbFiltroTipo.getValue())
-                || !"TODOS".equals(cmbFiltroEstado.getValue());
+    private void aplicarFiltrosEnMemoria() {
+        Operacion seleccionada = tblOperaciones.getSelectionModel().getSelectedItem();
+        Integer idSeleccionado = seleccionada != null ? seleccionada.getId() : null;
+
+        String texto = normalizarTexto(txtBuscarGuia.getText());
+        String tipo = cmbFiltroTipo.getValue();
+        String estado = cmbFiltroEstado.getValue();
+
+        List<Operacion> filtradas = new ArrayList<>();
+        for (Operacion op : operacionesBase) {
+            if (tipo != null && !"TODOS".equals(tipo) && !tipo.equals(op.getTipo())) {
+                continue;
+            }
+            if (estado != null && !"TODOS".equals(estado) && !estado.equals(op.getEstado())) {
+                continue;
+            }
+            if (!texto.isEmpty() && !coincideBusqueda(op, texto)) {
+                continue;
+            }
+            filtradas.add(op);
+        }
+
+        listaOperaciones.setAll(filtradas);
+        if (idSeleccionado != null) {
+            for (Operacion op : listaOperaciones) {
+                if (op.getId() == idSeleccionado) {
+                    tblOperaciones.getSelectionModel().select(op);
+                    break;
+                }
+            }
+        }
+    }
+
+    private boolean coincideBusqueda(Operacion op, String textoNormalizado) {
+        String remitente = normalizarTexto(op.getRemitente());
+        String destinatario = normalizarTexto(op.getDestinatario());
+        String cedula = PaqueteService.normalizarCedula(op.getDocumentoDestinatario());
+        String busqCed = PaqueteService.normalizarCedula(txtBuscarGuia.getText());
+        return GuiaService.coincideGuia(op.getGuia(), txtBuscarGuia.getText())
+                || remitente.contains(textoNormalizado)
+                || destinatario.contains(textoNormalizado)
+                || (!busqCed.isEmpty() && !cedula.isEmpty() && cedula.contains(busqCed));
+    }
+
+    private static String normalizarTexto(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return "";
+        }
+        String sinTildes = Normalizer.normalize(texto.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return sinTildes.toLowerCase(Locale.ROOT);
     }
 
     @FXML
@@ -117,48 +184,57 @@ public class DashboardController {
 
     @FXML
     private void abrirReporteExcel() {
-        UIHelper.mostrarDialogoExportacionExcel(principal::actualizarMensajeBarra);
-    }
-
-    @FXML
-    private void aplicarFiltros() {
-        String guia = txtBuscarGuia.getText();
-        LocalDate desde = dpFechaDesde.getValue();
-        LocalDate hasta = dpFechaHasta.getValue();
-        String tipo = cmbFiltroTipo.getValue();
-        String estado = cmbFiltroEstado.getValue();
-
-        if (desde != null && hasta != null && desde.isAfter(hasta)) {
-            UIHelper.mostrarError("Rango inválido", "La fecha inicial no puede ser posterior a la fecha final.");
+        if (!exportandoExcel.compareAndSet(false, true)) {
             return;
         }
-
+        String textoOriginal = btnReporteExcel.getText();
+        btnReporteExcel.setDisable(true);
+        btnReporteExcel.setText(" Actualizando...");
         principal.iniciarIndicadorCarga();
-        Task<List<Operacion>> task = new Task<>() {
+
+        Task<ResultadoExportacion> task = new Task<>() {
             @Override
-            protected List<Operacion> call() {
-                return operacionDAO.buscarPorFiltro(guia, desde, hasta, tipo, estado);
+            protected ResultadoExportacion call() throws Exception {
+                return ExportadorExcel.exportarDesdeBaseDeDatos();
             }
         };
         task.setOnSucceeded(e -> {
-            listaOperaciones.setAll(task.getValue());
-            principal.finalizarIndicadorCarga(null);
+            btnReporteExcel.setDisable(false);
+            btnReporteExcel.setText(textoOriginal);
+            exportandoExcel.set(false);
+            ResultadoExportacion res = task.getValue();
+            principal.finalizarIndicadorCarga("Excel actualizado: " + res.getTotalRegistros() + " registros");
+            UIHelper.mostrarExitoExcelConAbrir(res);
         });
         task.setOnFailed(e -> {
+            btnReporteExcel.setDisable(false);
+            btnReporteExcel.setText(textoOriginal);
+            exportandoExcel.set(false);
             principal.finalizarIndicadorCarga(null);
-            UIHelper.mostrarError("Error al filtrar", "No se pudieron consultar las operaciones.");
+            Throwable ex = task.getException();
+            String mensaje;
+            if (ex instanceof IOException) {
+                mensaje = "Cierra el archivo de Excel e inténtalo de nuevo";
+            } else if (ex != null && ex.getMessage() != null && !ex.getMessage().isBlank()) {
+                mensaje = ex.getMessage();
+            } else {
+                mensaje = "No se pudo actualizar el archivo de Excel. Verifica la conexión con la base de datos.";
+            }
+            UIHelper.mostrarError("Error al actualizar Excel", mensaje);
         });
         UIHelper.executor().submit(task);
     }
 
     @FXML
     private void limpiarFiltros() {
-        txtBuscarGuia.clear();
-        dpFechaDesde.setValue(null);
-        dpFechaHasta.setValue(null);
-        cmbFiltroTipo.setValue("TODOS");
-        cmbFiltroEstado.setValue("TODOS");
-        listaOperaciones.setAll(principal.getOperacionesCache());
+        actualizandoFiltros = true;
+        try {
+            cmbFiltroTipo.setValue("TODOS");
+            cmbFiltroEstado.setValue("TODOS");
+        } finally {
+            actualizandoFiltros = false;
+        }
+        aplicarFiltrosEnMemoria();
     }
 
     @FXML
@@ -181,14 +257,18 @@ public class DashboardController {
         int idUsuario = UIHelper.obtenerIdUsuarioActual();
         int idOp = op.getId();
 
+        btnConfirmarEntrega.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> {
-                    boolean ok = operacionDAO.registrarEntrega(idOp, entrega.nombreReceptor(), entrega.documentoReceptor(), idUsuario);
+                    boolean ok = operacionDAO.registrarEntregaConObservacion(
+                            idOp, entrega.nombreReceptor(), entrega.documentoReceptor(),
+                            idUsuario, entrega.notaVerificacion());
                     if (!ok) {
                         throw new IllegalStateException("No se pudo registrar la entrega (la operación ya cambió de estado).");
                     }
                 },
                 principal::cargarOperacionesAsync,
+                () -> btnConfirmarEntrega.setDisable(false),
                 "Error al confirmar entrega"
         );
     }
@@ -209,6 +289,7 @@ public class DashboardController {
         }
 
         int idOp = op.getId();
+        btnCancelarOperacion.setDisable(true);
         principal.ejecutarEscrituraAsync(
                 () -> {
                     boolean ok = operacionDAO.cancelar(idOp);
@@ -217,6 +298,7 @@ public class DashboardController {
                     }
                 },
                 principal::cargarOperacionesAsync,
+                () -> btnCancelarOperacion.setDisable(false),
                 "Error al cancelar operación"
         );
     }

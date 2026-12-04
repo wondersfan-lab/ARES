@@ -2,6 +2,7 @@ package com.uniajc.servicios;
 
 import com.uniajc.config.ConexionPostgresDatabase;
 import com.uniajc.modelo.Operacion;
+import com.uniajc.modelo.Paquete;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -35,6 +36,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +48,7 @@ public class ExportadorExcel {
 
     public static final String NOMBRE_ARCHIVO = "Registros_ARES.xlsx";
     private static final String NOMBRE_ARCHIVO_TMP = "Registros_ARES.xlsx.tmp";
+    public static final int LIMITE_CARACTERES_CELDA = 32_000;
 
     private static final DateTimeFormatter FORMATO_FECHA = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -53,7 +56,9 @@ public class ExportadorExcel {
 
     private static final String[] CABECERAS_OPERACION = {
         "ID", "GUÍA", "TIPO", "TRANSPORTADORA", "REGISTRADO POR",
-        "REMITENTE", "DESTINATARIO", "TEL. DESTINATARIO", "PESO (KG)", "COSTO ($)",
+        "REMITENTE", "DESTINATARIO", "CÉDULA DESTINATARIO", "TEL. DESTINATARIO",
+        "PRODUCTO", "DESCRIPCIÓN",
+        "PESO (KG)", "COSTO ($)",
         "ESTADO", "FECHA", "HORA", "RECEPTOR", "DOC. RECEPTOR",
         "ENTREGADO POR", "FECHA ENTREGA", "OBSERVACIONES"
     };
@@ -63,10 +68,13 @@ public class ExportadorExcel {
         18 * 256,
         14 * 256,
         20 * 256,
-        24 * 256,
-        24 * 256,
-        24 * 256,
+        22 * 256,
+        22 * 256,
+        22 * 256,
+        20 * 256,
         18 * 256,
+        30 * 256,
+        34 * 256,
         14 * 256,
         18 * 256,
         15 * 256,
@@ -104,7 +112,10 @@ public class ExportadorExcel {
         private final String nombreUsuarioRegistro;
         private final String remitente;
         private final String destinatario;
+        private final String documentoDestinatario;
         private final String telefonoDestinatario;
+        private final String productos;
+        private final String descripciones;
         private final BigDecimal peso;
         private final BigDecimal costo;
         private final String estado;
@@ -118,7 +129,8 @@ public class ExportadorExcel {
 
         public RegistroReporte(int idOperacion, String guia, String tipo, int idTransportadora,
                                String nombreTransportadora, String nombreUsuarioRegistro,
-                               String remitente, String destinatario, String telefonoDestinatario,
+                               String remitente, String destinatario, String documentoDestinatario,
+                               String telefonoDestinatario, String productos, String descripciones,
                                BigDecimal peso, BigDecimal costo, String estado, LocalDate fecha, LocalTime hora,
                                String nombreReceptor, String documentoReceptor, String nombreUsuarioEntrega,
                                OffsetDateTime fechaHoraEntrega, String observaciones) {
@@ -130,7 +142,10 @@ public class ExportadorExcel {
             this.nombreUsuarioRegistro = nombreUsuarioRegistro;
             this.remitente = remitente;
             this.destinatario = destinatario;
+            this.documentoDestinatario = documentoDestinatario;
             this.telefonoDestinatario = telefonoDestinatario;
+            this.productos = productos;
+            this.descripciones = descripciones;
             this.peso = peso;
             this.costo = costo;
             this.estado = estado;
@@ -151,7 +166,10 @@ public class ExportadorExcel {
         public String getNombreUsuarioRegistro() { return nombreUsuarioRegistro; }
         public String getRemitente() { return remitente; }
         public String getDestinatario() { return destinatario; }
+        public String getDocumentoDestinatario() { return documentoDestinatario; }
         public String getTelefonoDestinatario() { return telefonoDestinatario; }
+        public String getProductos() { return productos; }
+        public String getDescripciones() { return descripciones; }
         public BigDecimal getPeso() { return peso; }
         public BigDecimal getCosto() { return costo; }
         public String getEstado() { return estado; }
@@ -185,142 +203,21 @@ public class ExportadorExcel {
         Path rutaFinal = Paths.get(NOMBRE_ARCHIVO);
         Path rutaTemp = Paths.get(NOMBRE_ARCHIVO_TMP);
 
-        int totalOperaciones = 0;
+        int totalOperaciones = contarOperaciones(grupos);
 
-        try (Workbook workbook = new XSSFWorkbook()) {
-            DataFormat dataFormat = workbook.createDataFormat();
-            short formatoMoneda = dataFormat.getFormat("$ #,##0");
-
-            CellStyle estiloCabecera = workbook.createCellStyle();
-            estiloCabecera.setFillForegroundColor(IndexedColors.GREY_80_PERCENT.getIndex());
-            estiloCabecera.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-            estiloCabecera.setAlignment(HorizontalAlignment.CENTER);
-            estiloCabecera.setVerticalAlignment(VerticalAlignment.CENTER);
-            aplicarBordes(estiloCabecera);
-
-            Font fuenteCabecera = workbook.createFont();
-            fuenteCabecera.setBold(true);
-            fuenteCabecera.setColor(IndexedColors.WHITE.getIndex());
-            fuenteCabecera.setFontHeightInPoints((short) 11);
-            estiloCabecera.setFont(fuenteCabecera);
-
-            CellStyle estiloDatos = workbook.createCellStyle();
-            estiloDatos.setAlignment(HorizontalAlignment.CENTER);
-            estiloDatos.setVerticalAlignment(VerticalAlignment.CENTER);
-            aplicarBordes(estiloDatos);
-
-            CellStyle estiloCosto = workbook.createCellStyle();
-            estiloCosto.cloneStyleFrom(estiloDatos);
-            estiloCosto.setDataFormat(formatoMoneda);
-
-            CellStyle estiloTotalEtiqueta = workbook.createCellStyle();
-            estiloTotalEtiqueta.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
-            estiloTotalEtiqueta.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-            estiloTotalEtiqueta.setAlignment(HorizontalAlignment.CENTER);
-            estiloTotalEtiqueta.setVerticalAlignment(VerticalAlignment.CENTER);
-            aplicarBordes(estiloTotalEtiqueta);
-
-            Font fuenteTotal = workbook.createFont();
-            fuenteTotal.setBold(true);
-            fuenteTotal.setFontHeightInPoints((short) 11);
-            estiloTotalEtiqueta.setFont(fuenteTotal);
-
-            CellStyle estiloTotalCosto = workbook.createCellStyle();
-            estiloTotalCosto.cloneStyleFrom(estiloTotalEtiqueta);
-            estiloTotalCosto.setDataFormat(formatoMoneda);
-
-            Set<String> nombresHojasUsados = new HashSet<>();
-
-            crearHojaResumen(workbook, grupos, estiloCabecera, estiloDatos, estiloCosto,
-                    estiloTotalEtiqueta, estiloTotalCosto, nombresHojasUsados);
-
-            for (GrupoTransportadora grupo : grupos.values()) {
-                String nombreHoja = obtenerNombreHojaUnico(grupo.nombreTransportadora, nombresHojasUsados);
-                Sheet hoja = workbook.createSheet(nombreHoja);
-
-                Row filaCabecera = hoja.createRow(0);
-                filaCabecera.setHeightInPoints(26f);
-                for (int i = 0; i < CABECERAS_OPERACION.length; i++) {
-                    Cell celda = filaCabecera.createCell(i);
-                    celda.setCellValue(CABECERAS_OPERACION[i]);
-                    celda.setCellStyle(estiloCabecera);
-                    hoja.setColumnWidth(i, ANCHOS_COLUMNAS[i]);
-                }
-
-                int numFila = 1;
-                double sumaCostos = 0.0;
-
-                for (RegistroReporte reg : grupo.operaciones) {
-                    totalOperaciones++;
-                    Row fila = hoja.createRow(numFila++);
-                    fila.setHeightInPoints(21f);
-
-                    crearCeldaNumero(fila, 0, reg.getIdOperacion(), estiloDatos);
-                    crearCeldaTexto(fila, 1, reg.getGuia(), estiloDatos);
-                    crearCeldaTexto(fila, 2, reg.getTipo(), estiloDatos);
-                    crearCeldaTexto(fila, 3, reg.getNombreTransportadora(), estiloDatos);
-                    crearCeldaTexto(fila, 4, reg.getNombreUsuarioRegistro(), estiloDatos);
-                    crearCeldaTexto(fila, 5, reg.getRemitente(), estiloDatos);
-                    crearCeldaTexto(fila, 6, reg.getDestinatario(), estiloDatos);
-                    crearCeldaTexto(fila, 7, reg.getTelefonoDestinatario() != null ? reg.getTelefonoDestinatario() : "-", estiloDatos);
-
-                    if (reg.getPeso() != null) {
-                        crearCeldaDecimal(fila, 8, reg.getPeso().doubleValue(), estiloDatos);
-                    } else {
-                        crearCeldaTexto(fila, 8, "N/A", estiloDatos);
-                    }
-
-                    double costoOp = reg.getCosto() != null ? reg.getCosto().doubleValue() : 0.0;
-                    if (!Operacion.CANCELADO.equals(reg.getEstado())) {
-                        sumaCostos += costoOp;
-                    }
-                    Cell celdaCosto = fila.createCell(9);
-                    celdaCosto.setCellValue(costoOp);
-                    celdaCosto.setCellStyle(estiloCosto);
-
-                    crearCeldaTexto(fila, 10, reg.getEstado(), estiloDatos);
-                    crearCeldaTexto(fila, 11, reg.getFecha() != null ? reg.getFecha().format(FORMATO_FECHA) : "", estiloDatos);
-                    crearCeldaTexto(fila, 12, reg.getHora() != null ? reg.getHora().format(FORMATO_HORA) : "", estiloDatos);
-                    crearCeldaTexto(fila, 13, reg.getNombreReceptor() != null ? reg.getNombreReceptor() : "-", estiloDatos);
-                    crearCeldaTexto(fila, 14, reg.getDocumentoReceptor() != null ? reg.getDocumentoReceptor() : "-", estiloDatos);
-                    crearCeldaTexto(fila, 15, reg.getNombreUsuarioEntrega() != null ? reg.getNombreUsuarioEntrega() : "-", estiloDatos);
-                    String fechaEnt = reg.getFechaHoraEntrega() != null
-                            ? reg.getFechaHoraEntrega().atZoneSameInstant(Operacion.ZONA).format(FORMATO_FECHA_HORA)
-                            : "-";
-                    crearCeldaTexto(fila, 16, fechaEnt, estiloDatos);
-                    crearCeldaTexto(fila, 17, reg.getObservaciones() != null ? reg.getObservaciones() : "-", estiloDatos);
-                }
-
-                hoja.createFreezePane(0, 1);
-                int ultimaFilaFiltro = Math.max(0, numFila - 1);
-                hoja.setAutoFilter(new CellRangeAddress(0, ultimaFilaFiltro, 0, CABECERAS_OPERACION.length - 1));
-
-                Row filaTotal = hoja.createRow(numFila);
-                filaTotal.setHeightInPoints(23f);
-                for (int i = 0; i < CABECERAS_OPERACION.length; i++) {
-                    Cell c = filaTotal.createCell(i);
-                    c.setCellStyle(estiloTotalEtiqueta);
-                }
-                filaTotal.getCell(0).setCellValue("TOTAL");
-                filaTotal.getCell(1).setCellValue(grupo.operaciones.size() + " operaciones");
-                filaTotal.getCell(8).setCellValue("TOTAL COSTOS:");
-                Cell celdaTotalCosto = filaTotal.getCell(9);
-                celdaTotalCosto.setCellValue(sumaCostos);
-                celdaTotalCosto.setCellStyle(estiloTotalCosto);
-            }
-
+        try (Workbook workbook = construirWorkbook(grupos)) {
             try (FileOutputStream fos = new FileOutputStream(rutaTemp.toFile())) {
                 workbook.write(fos);
             }
         } catch (IOException e) {
-            Files.deleteIfExists(rutaTemp);
+            borrarTemporalSilencioso(rutaTemp);
             throw new IOException("Cierra el archivo de Excel e inténtalo de nuevo", e);
         }
 
         try {
             Files.move(rutaTemp, rutaFinal, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
-            Files.deleteIfExists(rutaTemp);
+            borrarTemporalSilencioso(rutaTemp);
             throw new IOException("Cierra el archivo de Excel e inténtalo de nuevo", e);
         }
 
@@ -332,17 +229,230 @@ public class ExportadorExcel {
         return new ResultadoExportacion(rutaFinal.toFile().getAbsoluteFile(), grupos.size(), totalOperaciones);
     }
 
+    public static Workbook construirWorkbookDesdeRegistros(List<RegistroReporte> registros) {
+        Map<Integer, GrupoTransportadora> grupos = new LinkedHashMap<>();
+        if (registros != null) {
+            for (RegistroReporte reg : registros) {
+                GrupoTransportadora g = grupos.computeIfAbsent(
+                        reg.getIdTransportadora(),
+                        k -> new GrupoTransportadora(reg.getIdTransportadora(), reg.getNombreTransportadora())
+                );
+                g.operaciones.add(reg);
+            }
+        }
+        return construirWorkbook(grupos);
+    }
+
+    private static int contarOperaciones(Map<Integer, GrupoTransportadora> grupos) {
+        int total = 0;
+        for (GrupoTransportadora g : grupos.values()) {
+            total += g.operaciones.size();
+        }
+        return total;
+    }
+
+    private static void borrarTemporalSilencioso(Path rutaTemp) {
+        try {
+            Files.deleteIfExists(rutaTemp);
+        } catch (IOException ignored) {
+            // No ocultar el error original si el temporal no se puede borrar
+        }
+    }
+
+    private static Workbook construirWorkbook(Map<Integer, GrupoTransportadora> grupos) {
+        Workbook workbook = new XSSFWorkbook();
+        DataFormat dataFormat = workbook.createDataFormat();
+        short formatoMoneda = dataFormat.getFormat("$ #,##0");
+
+        CellStyle estiloCabecera = workbook.createCellStyle();
+        estiloCabecera.setFillForegroundColor(IndexedColors.GREY_80_PERCENT.getIndex());
+        estiloCabecera.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        estiloCabecera.setAlignment(HorizontalAlignment.CENTER);
+        estiloCabecera.setVerticalAlignment(VerticalAlignment.CENTER);
+        aplicarBordes(estiloCabecera);
+
+        Font fuenteCabecera = workbook.createFont();
+        fuenteCabecera.setBold(true);
+        fuenteCabecera.setColor(IndexedColors.WHITE.getIndex());
+        fuenteCabecera.setFontHeightInPoints((short) 11);
+        estiloCabecera.setFont(fuenteCabecera);
+
+        CellStyle estiloDatos = workbook.createCellStyle();
+        estiloDatos.setAlignment(HorizontalAlignment.CENTER);
+        estiloDatos.setVerticalAlignment(VerticalAlignment.CENTER);
+        aplicarBordes(estiloDatos);
+
+        CellStyle estiloDatosWrap = workbook.createCellStyle();
+        estiloDatosWrap.cloneStyleFrom(estiloDatos);
+        estiloDatosWrap.setWrapText(true);
+
+        CellStyle estiloCosto = workbook.createCellStyle();
+        estiloCosto.cloneStyleFrom(estiloDatos);
+        estiloCosto.setDataFormat(formatoMoneda);
+
+        CellStyle estiloTotalEtiqueta = workbook.createCellStyle();
+        estiloTotalEtiqueta.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+        estiloTotalEtiqueta.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        estiloTotalEtiqueta.setAlignment(HorizontalAlignment.CENTER);
+        estiloTotalEtiqueta.setVerticalAlignment(VerticalAlignment.CENTER);
+        aplicarBordes(estiloTotalEtiqueta);
+
+        Font fuenteTotal = workbook.createFont();
+        fuenteTotal.setBold(true);
+        fuenteTotal.setFontHeightInPoints((short) 11);
+        estiloTotalEtiqueta.setFont(fuenteTotal);
+
+        CellStyle estiloTotalCosto = workbook.createCellStyle();
+        estiloTotalCosto.cloneStyleFrom(estiloTotalEtiqueta);
+        estiloTotalCosto.setDataFormat(formatoMoneda);
+
+        Set<String> nombresHojasUsados = new HashSet<>();
+
+        crearHojaResumen(workbook, grupos, estiloCabecera, estiloDatos, estiloCosto,
+                estiloTotalEtiqueta, estiloTotalCosto, nombresHojasUsados);
+
+        for (GrupoTransportadora grupo : grupos.values()) {
+            String nombreHoja = obtenerNombreHojaUnico(grupo.nombreTransportadora, nombresHojasUsados);
+            Sheet hoja = workbook.createSheet(nombreHoja);
+
+            Row filaCabecera = hoja.createRow(0);
+            filaCabecera.setHeightInPoints(26f);
+            for (int i = 0; i < CABECERAS_OPERACION.length; i++) {
+                Cell celda = filaCabecera.createCell(i);
+                celda.setCellValue(CABECERAS_OPERACION[i]);
+                celda.setCellStyle(estiloCabecera);
+                hoja.setColumnWidth(i, ANCHOS_COLUMNAS[i]);
+            }
+
+            int numFila = 1;
+            double sumaCostos = 0.0;
+
+            for (RegistroReporte reg : grupo.operaciones) {
+                Row fila = hoja.createRow(numFila++);
+                fila.setHeightInPoints(21f);
+
+                crearCeldaNumero(fila, 0, reg.getIdOperacion(), estiloDatos);
+                crearCeldaTexto(fila, 1, reg.getGuia(), estiloDatos);
+                crearCeldaTexto(fila, 2, reg.getTipo(), estiloDatos);
+                crearCeldaTexto(fila, 3, reg.getNombreTransportadora(), estiloDatos);
+                crearCeldaTexto(fila, 4, valorOGuion(reg.getNombreUsuarioRegistro()), estiloDatos);
+                crearCeldaTexto(fila, 5, valorOGuion(reg.getRemitente()), estiloDatos);
+                crearCeldaTexto(fila, 6, valorOGuion(reg.getDestinatario()), estiloDatos);
+
+                String cedulaDest = Operacion.RECEPCION.equals(reg.getTipo())
+                        ? valorOGuion(reg.getDocumentoDestinatario())
+                        : "-";
+                crearCeldaTexto(fila, 7, cedulaDest, estiloDatos);
+                crearCeldaTexto(fila, 8, valorOGuion(reg.getTelefonoDestinatario()), estiloDatos);
+                crearCeldaTexto(fila, 9, valorOGuion(reg.getProductos()), estiloDatosWrap);
+                crearCeldaTexto(fila, 10, valorOGuion(reg.getDescripciones()), estiloDatosWrap);
+
+                if (reg.getPeso() != null) {
+                    crearCeldaDecimal(fila, 11, reg.getPeso().doubleValue(), estiloDatos);
+                } else {
+                    crearCeldaTexto(fila, 11, "-", estiloDatos);
+                }
+
+                if (reg.getCosto() != null) {
+                    double costoOp = reg.getCosto().doubleValue();
+                    if (!Operacion.CANCELADO.equals(reg.getEstado())) {
+                        sumaCostos += costoOp;
+                    }
+                    Cell celdaCosto = fila.createCell(12);
+                    celdaCosto.setCellValue(costoOp);
+                    celdaCosto.setCellStyle(estiloCosto);
+                } else {
+                    crearCeldaTexto(fila, 12, "-", estiloDatos);
+                }
+
+                crearCeldaTexto(fila, 13, reg.getEstado(), estiloDatos);
+                crearCeldaTexto(fila, 14, reg.getFecha() != null ? reg.getFecha().format(FORMATO_FECHA) : "-", estiloDatos);
+                crearCeldaTexto(fila, 15, reg.getHora() != null ? reg.getHora().format(FORMATO_HORA) : "-", estiloDatos);
+                crearCeldaTexto(fila, 16, valorOGuion(reg.getNombreReceptor()), estiloDatos);
+                crearCeldaTexto(fila, 17, valorOGuion(reg.getDocumentoReceptor()), estiloDatos);
+                crearCeldaTexto(fila, 18, valorOGuion(reg.getNombreUsuarioEntrega()), estiloDatos);
+                String fechaEnt = reg.getFechaHoraEntrega() != null
+                        ? reg.getFechaHoraEntrega().atZoneSameInstant(Operacion.ZONA).format(FORMATO_FECHA_HORA)
+                        : "-";
+                crearCeldaTexto(fila, 19, fechaEnt, estiloDatos);
+                crearCeldaTexto(fila, 20, valorOGuion(reg.getObservaciones()), estiloDatosWrap);
+            }
+
+            hoja.createFreezePane(0, 1);
+            int ultimaFilaFiltro = Math.max(0, numFila - 1);
+            hoja.setAutoFilter(new CellRangeAddress(0, ultimaFilaFiltro, 0, CABECERAS_OPERACION.length - 1));
+
+            Row filaTotal = hoja.createRow(numFila);
+            filaTotal.setHeightInPoints(23f);
+            for (int i = 0; i < CABECERAS_OPERACION.length; i++) {
+                Cell c = filaTotal.createCell(i);
+                c.setCellStyle(estiloTotalEtiqueta);
+            }
+            filaTotal.getCell(0).setCellValue("TOTAL");
+            filaTotal.getCell(1).setCellValue(grupo.operaciones.size() + " operaciones");
+            filaTotal.getCell(11).setCellValue("TOTAL COSTOS:");
+            Cell celdaTotalCosto = filaTotal.getCell(12);
+            celdaTotalCosto.setCellValue(sumaCostos);
+            celdaTotalCosto.setCellStyle(estiloTotalCosto);
+        }
+
+        return workbook;
+    }
+
     public static File exportarOperaciones(List<Operacion> operaciones) throws IOException {
         return exportarDesdeBaseDeDatos().getArchivo();
     }
 
-    public static List<RegistroReporte> consultarRegistrosParaVistaPrevia(LocalDate fechaDesde, LocalDate fechaHasta) {
-        Map<Integer, GrupoTransportadora> grupos = consultarOperacionesPorTransportadoraJoin(fechaDesde, fechaHasta);
-        List<RegistroReporte> lista = new ArrayList<>();
-        for (GrupoTransportadora g : grupos.values()) {
-            lista.addAll(g.operaciones);
+    public static String truncarCelda(String valor) {
+        if (valor == null) {
+            return "";
         }
-        return lista;
+        if (valor.length() <= LIMITE_CARACTERES_CELDA) {
+            return valor;
+        }
+        return valor.substring(0, LIMITE_CARACTERES_CELDA);
+    }
+
+    public static String agregarProductos(List<Paquete> paquetes) {
+        if (paquetes == null || paquetes.isEmpty()) {
+            return "-";
+        }
+        List<Paquete> ordenados = new ArrayList<>(paquetes);
+        ordenados.sort(Comparator.comparingInt(Paquete::getId));
+        StringBuilder sb = new StringBuilder();
+        for (Paquete p : ordenados) {
+            if (p == null || p.getNombreProducto() == null || p.getNombreProducto().isBlank()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append("; ");
+            }
+            sb.append(p.getNombreProducto().trim()).append(" x").append(p.getCantidad());
+        }
+        return sb.length() > 0 ? truncarCelda(sb.toString()) : "-";
+    }
+
+    public static String agregarDescripciones(List<Paquete> paquetes) {
+        if (paquetes == null || paquetes.isEmpty()) {
+            return "-";
+        }
+        List<Paquete> ordenados = new ArrayList<>(paquetes);
+        ordenados.sort(Comparator.comparingInt(Paquete::getId));
+        StringBuilder sb = new StringBuilder();
+        for (Paquete p : ordenados) {
+            if (p == null || p.getDescripcion() == null || p.getDescripcion().isBlank()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(" | ");
+            }
+            sb.append(p.getDescripcion().trim());
+        }
+        return sb.length() > 0 ? truncarCelda(sb.toString()) : "-";
+    }
+
+    private static String valorOGuion(String valor) {
+        return (valor != null && !valor.isBlank()) ? valor : "-";
     }
 
     private static void crearHojaResumen(Workbook workbook,
@@ -434,9 +544,11 @@ public class ExportadorExcel {
         StringBuilder sql = new StringBuilder(
                 "SELECT t.id_transportadora AS trans_id, t.nombre AS trans_nombre, "
               + "o.id_operacion, o.tipo, o.guia, o.fecha, o.hora, o.estado, "
-              + "o.remitente, o.destinatario, o.telefono_destinatario, o.peso, o.costo, o.observaciones, "
+              + "o.remitente, o.destinatario, to_jsonb(o)->>'documento_destinatario' AS documento_destinatario, "
+              + "o.telefono_destinatario, o.peso, o.costo, o.observaciones, "
               + "o.fecha_hora_entrega, o.nombre_receptor, o.documento_receptor, "
-              + "u.nombre AS usuario_registro, ue.nombre AS usuario_entrega "
+              + "u.nombre AS usuario_registro, ue.nombre AS usuario_entrega, "
+              + "pq.productos, pq.descripciones "
               + "FROM ares.transportadora t "
               + "LEFT JOIN ares.operacion o ON o.id_transportadora = t.id_transportadora "
         );
@@ -453,6 +565,12 @@ public class ExportadorExcel {
 
         sql.append("LEFT JOIN ares.usuario u ON u.id_usuario = o.id_usuario ")
            .append("LEFT JOIN ares.usuario ue ON ue.id_usuario = o.id_usuario_entrega ")
+           .append("LEFT JOIN LATERAL (")
+           .append("SELECT string_agg(p.nombre_producto || ' x' || p.cantidad, '; ' ORDER BY p.id_paquete) AS productos, ")
+           .append("string_agg(NULLIF(TRIM(p.descripcion), ''), ' | ' ORDER BY p.id_paquete) AS descripciones ")
+           .append("FROM ares.paquete p WHERE p.id_operacion = o.id_operacion")
+           .append(") pq ON TRUE ")
+           .append("WHERE t.activo = TRUE OR o.id_operacion IS NOT NULL ")
            .append("ORDER BY t.id_transportadora ASC, o.fecha DESC, o.hora DESC, o.id_operacion DESC");
 
         Map<Integer, GrupoTransportadora> mapa = new LinkedHashMap<>();
@@ -483,7 +601,10 @@ public class ExportadorExcel {
                                 rs.getString("usuario_registro"),
                                 rs.getString("remitente"),
                                 rs.getString("destinatario"),
+                                rs.getString("documento_destinatario"),
                                 rs.getString("telefono_destinatario"),
+                                rs.getString("productos"),
+                                rs.getString("descripciones"),
                                 rs.getBigDecimal("peso"),
                                 rs.getBigDecimal("costo"),
                                 rs.getString("estado"),
@@ -500,7 +621,7 @@ public class ExportadorExcel {
                 }
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Error al consultar operaciones por transportadora para Excel: " + e.getMessage(), e);
+            throw new RuntimeException("Error al consultar la base de datos para generar el Excel.", e);
         }
 
         return mapa;
@@ -538,7 +659,7 @@ public class ExportadorExcel {
 
     private static void crearCeldaTexto(Row fila, int columna, String valor, CellStyle estilo) {
         Cell celda = fila.createCell(columna);
-        celda.setCellValue(valor != null && !valor.isBlank() ? valor : "");
+        celda.setCellValue(valor != null && !valor.isBlank() ? truncarCelda(valor) : "");
         celda.setCellStyle(estilo);
     }
 

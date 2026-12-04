@@ -88,9 +88,7 @@ public class LoginController {
 
         loginTask.setOnFailed(e -> {
             restaurarBotonLogin();
-            Throwable ex = loginTask.getException();
-            String msg = ex != null ? ex.getMessage() : "Error desconocido";
-            lblError.setText("Error conectando a la BD: " + msg);
+            lblError.setText("No se pudo conectar con la base de datos. Verifica tu conexión a internet e inténtalo de nuevo.");
             UIHelper.mostrarVisible(lblError, true);
         });
 
@@ -112,10 +110,8 @@ public class LoginController {
             Stage stage = (Stage) txtUsuario.getScene().getWindow();
             stage.getScene().setRoot(root);
         } catch (Exception e) {
-            Throwable causa = e.getCause() != null ? e.getCause() : e;
-            lblError.setText("Error al cargar vista: " + causa.getMessage());
+            lblError.setText("No se pudo abrir la ventana principal. Reinicia la aplicación e inténtalo de nuevo.");
             UIHelper.mostrarVisible(lblError, true);
-            e.printStackTrace();
         }
     }
 
