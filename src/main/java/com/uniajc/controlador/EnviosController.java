@@ -53,9 +53,7 @@ public class EnviosController {
     @FXML private TextField txtEnvioPaqueteDescripcion;
     @FXML private Label lblErrorPesoEnvio;
     @FXML private Label lblResumenTarifaEnvio;
-    @FXML private Button btnCalcularTarifaEnvio;
     @FXML private Button btnGuardarEnvio;
-    @FXML private Button btnExcelEnvios;
     @FXML private Button btnEditarEnvio;
 
     @FXML private TextField txtBuscarEnvio;
@@ -89,7 +87,6 @@ public class EnviosController {
         this.principal = principal;
 
         boolean esAdmin = UIHelper.esAdministradorActual();
-        UIHelper.mostrarVisible(btnExcelEnvios, esAdmin);
         UIHelper.mostrarVisible(btnEditarEnvio, esAdmin);
         UIHelper.configurarTabla(tblEnvios);
 
@@ -604,11 +601,6 @@ public class EnviosController {
                 principal::cargarOperacionesAsync,
                 "Error al cancelar envío"
         );
-    }
-
-    @FXML
-    private void abrirReporteExcel() {
-        UIHelper.mostrarDialogoExportacionExcel(principal::actualizarMensajeBarra);
     }
 
     private boolean hayFiltrosActivos() {

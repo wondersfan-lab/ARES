@@ -31,7 +31,6 @@ public class RecepcionController {
     @FXML private TextField txtRecepcionTelefonoDest;
     @FXML private TextField txtRecepcionObservaciones;
     @FXML private Label lblErrorRecepcion;
-    @FXML private Button btnExcelRecepcion;
     @FXML private Button btnEditarRecepcion;
 
     @FXML private TextField txtBuscarRecepcion;
@@ -56,7 +55,6 @@ public class RecepcionController {
         this.principal = principal;
 
         boolean esAdmin = UIHelper.esAdministradorActual();
-        UIHelper.mostrarVisible(btnExcelRecepcion, esAdmin);
         UIHelper.mostrarVisible(btnEditarRecepcion, esAdmin);
         UIHelper.configurarTabla(tblRecepciones);
 
@@ -276,11 +274,6 @@ public class RecepcionController {
                 principal::cargarOperacionesAsync,
                 "Error al cancelar recepción"
         );
-    }
-
-    @FXML
-    private void abrirReporteExcel() {
-        UIHelper.mostrarDialogoExportacionExcel(principal::actualizarMensajeBarra);
     }
 
     private boolean hayFiltrosActivos() {

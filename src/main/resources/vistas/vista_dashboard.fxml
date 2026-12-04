@@ -16,12 +16,6 @@
         <Button styleClass="btn-secondary" text=" Actualizar" onAction="#actualizarTodo">
             <graphic><FontIcon iconLiteral="fas-sync-alt" iconSize="12" iconColor="WHITE"/></graphic>
         </Button>
-        <Button styleClass="btn-info" text=" Nueva Recepción" onAction="#irANuevaRecepcion">
-            <graphic><FontIcon iconLiteral="fas-plus" iconSize="12" iconColor="#38BDF8"/></graphic>
-        </Button>
-        <Button styleClass="btn-primary" text=" Crear Nuevo Envío" onAction="#irANuevoEnvio">
-            <graphic><FontIcon iconLiteral="fas-plus" iconSize="12" iconColor="BLACK"/></graphic>
-        </Button>
     </HBox>
 
     <HBox spacing="15.0">

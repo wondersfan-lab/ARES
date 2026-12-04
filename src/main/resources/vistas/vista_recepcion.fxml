@@ -37,9 +37,6 @@
         <HBox alignment="CENTER_LEFT" spacing="10.0">
             <Label text="LISTA DE RECEPCIONES" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
             <Pane HBox.hgrow="ALWAYS" />
-            <Button fx:id="btnExcelRecepcion" text=" Reporte Excel" styleClass="btn-success-outline" onAction="#abrirReporteExcel">
-                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
-            </Button>
             <Button fx:id="btnEditarRecepcion" text="Cargar para Editar" styleClass="btn-info" onAction="#cargarRecepcionSeleccionada" />
             <Button text=" Confirmar Entrega" styleClass="btn-success-outline" onAction="#entregarRecepcionSeleccionada">
                 <graphic><FontIcon iconLiteral="fas-check" iconSize="12" iconColor="#1ED760"/></graphic>
