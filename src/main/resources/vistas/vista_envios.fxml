@@ -30,10 +30,9 @@
         <HBox spacing="10.0" alignment="CENTER_LEFT">
             <TextField fx:id="txtEnvioPeso" promptText="Peso en kg (ej. 1,5)" prefWidth="160.0" onAction="#calcularTarifaEnvio">
                 <tooltip>
-                    <Tooltip text="Escribe el peso en kg (ej. 0,5 - 1,5 - 4) o en gramos (ej. 500 g)." />
+                    <Tooltip text="Escribe el peso en kg (ej. 0,5 - 1,5 - 4) o en gramos (ej. 500 g). La tarifa se calcula automáticamente." />
                 </tooltip>
             </TextField>
-            <Button fx:id="btnCalcularTarifaEnvio" text="Calcular Tarifa" styleClass="btn-pill-secondary" onAction="#calcularTarifaEnvio" />
             <TextField fx:id="txtEnvioCosto" promptText="Costo Total ($)" text="-" editable="false" styleClass="text-field-readonly" prefWidth="150.0" />
             <TextField fx:id="txtEnvioObservaciones" promptText="Observaciones" HBox.hgrow="ALWAYS" />
             <Button fx:id="btnGuardarEnvio" text="Guardar Envío" styleClass="btn-primary" disable="true" onAction="#guardarEnvio" />
@@ -60,9 +59,6 @@
         <HBox alignment="CENTER_LEFT" spacing="10.0">
             <Label text="LISTA DE ENVÍOS REGISTRADOS" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 12px;" />
             <Pane HBox.hgrow="ALWAYS" />
-            <Button fx:id="btnExcelEnvios" text=" Reporte Excel" styleClass="btn-success-outline" onAction="#abrirReporteExcel">
-                <graphic><FontIcon iconLiteral="fas-file-excel" iconSize="14" iconColor="#1ED760"/></graphic>
-            </Button>
             <Button fx:id="btnEditarEnvio" text="Cargar para Editar" styleClass="btn-info" onAction="#cargarEnvioSeleccionado" />
             <Button text=" Confirmar Entrega" styleClass="btn-success-outline" onAction="#entregarEnvioSeleccionado">
                 <graphic><FontIcon iconLiteral="fas-check" iconSize="12" iconColor="#1ED760"/></graphic>

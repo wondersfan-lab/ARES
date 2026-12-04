@@ -116,16 +116,6 @@ public class DashboardController {
     }
 
     @FXML
-    private void irANuevaRecepcion() {
-        principal.mostrarVistaRecepcion();
-    }
-
-    @FXML
-    private void irANuevoEnvio() {
-        principal.mostrarVistaEnvios();
-    }
-
-    @FXML
     private void abrirReporteExcel() {
         UIHelper.mostrarDialogoExportacionExcel(principal::actualizarMensajeBarra);
     }
