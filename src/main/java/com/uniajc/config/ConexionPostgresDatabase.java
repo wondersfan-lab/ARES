@@ -3,27 +3,56 @@ package com.uniajc.config;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class ConexionPostgresDatabase {
 
     private static final String CONFIG_FILE = "config.properties";
-    /** Activar con -Dares.debug=true para ver tiempos de conexión y consultas en consola. */
     public static final boolean DEBUG_TIEMPOS = Boolean.getBoolean("ares.debug");
 
     private static volatile HikariDataSource dataSource;
+    private static final AtomicBoolean warmUpIniciado = new AtomicBoolean(false);
 
     static {
         Runtime.getRuntime().addShutdownHook(new Thread(ConexionPostgresDatabase::closePool, "ares-hikari-shutdown"));
     }
 
     private ConexionPostgresDatabase() {}
+
+    private static Path resolverRutaConfig() {
+        Path enTrabajo = Paths.get(CONFIG_FILE);
+        if (Files.isRegularFile(enTrabajo)) {
+            return enTrabajo;
+        }
+        try {
+            File origen = new File(ConexionPostgresDatabase.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            Path dirBase = origen.isFile() ? origen.getParentFile().toPath() : origen.toPath();
+            Path enApp = dirBase.resolve(CONFIG_FILE);
+            if (Files.isRegularFile(enApp)) {
+                return enApp;
+            }
+            if (dirBase.getParent() != null) {
+                Path enRaiz = dirBase.getParent().resolve(CONFIG_FILE);
+                if (Files.isRegularFile(enRaiz)) {
+                    return enRaiz;
+                }
+            }
+        } catch (URISyntaxException | SecurityException ignored) {
+        }
+        return enTrabajo;
+    }
 
     private static HikariDataSource obtenerDataSource() {
         HikariDataSource ds = dataSource;
@@ -33,7 +62,8 @@ public class ConexionPostgresDatabase {
                 if (ds == null || ds.isClosed()) {
                     long t0 = System.nanoTime();
                     Properties props = new Properties();
-                    try (FileInputStream fis = new FileInputStream(CONFIG_FILE)) {
+                    Path rutaConfig = resolverRutaConfig();
+                    try (FileInputStream fis = new FileInputStream(rutaConfig.toFile())) {
                         props.load(fis);
                     } catch (IOException e) {
                         throw new RuntimeException("No se encontró o no se pudo leer el archivo " + CONFIG_FILE, e);
@@ -82,19 +112,32 @@ public class ConexionPostgresDatabase {
         return conn;
     }
 
-    /**
-     * Inicializa el pool y ejecuta SELECT 1 en segundo plano para despertar Neon Cloud.
-     */
+    public static void warmUpAsync() {
+        if (warmUpIniciado.compareAndSet(false, true)) {
+            Thread hiloWarmUp = new Thread(ConexionPostgresDatabase::warmUp, "ares-neon-warmup");
+            hiloWarmUp.setDaemon(true);
+            hiloWarmUp.start();
+        }
+    }
+
     public static void warmUp() {
         long t0 = System.nanoTime();
-        try (Connection conn = getConnection();
-             PreparedStatement ps = conn.prepareStatement("SELECT 1");
-             ResultSet rs = ps.executeQuery()) {
-            if (rs.next() && DEBUG_TIEMPOS) {
-                System.out.printf("[PERF] Warm-up Neon (SELECT 1) completado en %.2f ms%n",
+        try (Connection conn = getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement("SELECT 1 FROM ares.usuario LIMIT 1");
+                 ResultSet rs = ps.executeQuery()) {
+                rs.next();
+            } catch (SQLException ignored) {
+                try (PreparedStatement ps = conn.prepareStatement("SELECT 1");
+                     ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                }
+            }
+            if (DEBUG_TIEMPOS) {
+                System.out.printf("[PERF] Warm-up Neon completado en %.2f ms%n",
                         (System.nanoTime() - t0) / 1_000_000.0);
             }
         } catch (Exception e) {
+            warmUpIniciado.set(false);
             if (DEBUG_TIEMPOS) {
                 System.out.println("[PERF] Warm-up silencioso falló (se reintentará en login): " + e.getMessage());
             }
@@ -108,5 +151,6 @@ public class ConexionPostgresDatabase {
                 System.out.println("[PERF] HikariDataSource cerrado correctamente.");
             }
         }
+        warmUpIniciado.set(false);
     }
 }

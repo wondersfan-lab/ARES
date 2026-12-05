@@ -40,11 +40,15 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class EnviosController {
 
+    private static final String TODAS = "TODAS";
+    private static final String TODOS = "TODOS";
+
     @FXML private ComboBox<String> cmbEnvioTransportadora;
     @FXML private Label lblPrefijoEnvio;
     @FXML private TextField txtEnvioGuia;
     @FXML private TextField txtEnvioRemitente;
     @FXML private TextField txtEnvioDestinatario;
+    @FXML private TextField txtEnvioDocumentoDest;
     @FXML private TextField txtEnvioTelefonoDest;
     @FXML private TextField txtEnvioPeso;
     @FXML private TextField txtEnvioCosto;
@@ -52,6 +56,7 @@ public class EnviosController {
     @FXML private TextField txtEnvioLargo;
     @FXML private TextField txtEnvioAncho;
     @FXML private TextField txtEnvioAlto;
+    @FXML private TextField txtEnvioPesoVolumetrico;
     @FXML private TextField txtEnvioPaqueteNombre;
     @FXML private TextField txtEnvioPaqueteCantidad;
     @FXML private TextField txtEnvioPaqueteDescripcion;
@@ -64,6 +69,8 @@ public class EnviosController {
     @FXML private Button btnEntregarEnvio;
     @FXML private Button btnCancelarEnvio;
 
+    @FXML private ComboBox<String> cmbFiltroTransEnvios;
+    @FXML private ComboBox<String> cmbFiltroEstadoEnvios;
     @FXML private TextField txtBuscarEnvio;
 
     @FXML private TableView<Operacion> tblEnvios;
@@ -72,6 +79,7 @@ public class EnviosController {
     @FXML private TableColumn<Operacion, String> colEnvTransportadora;
     @FXML private TableColumn<Operacion, String> colEnvRemitente;
     @FXML private TableColumn<Operacion, String> colEnvDestinatario;
+    @FXML private TableColumn<Operacion, String> colEnvDocumento;
     @FXML private TableColumn<Operacion, BigDecimal> colEnvPeso;
     @FXML private TableColumn<Operacion, BigDecimal> colEnvCosto;
     @FXML private TableColumn<Operacion, String> colEnvEstado;
@@ -90,11 +98,17 @@ public class EnviosController {
     private Operacion envioEditando = null;
     private String numeroGuiaOriginalEdicion = null;
     private boolean ignorarEventosPeso = false;
+    private boolean actualizandoFiltros = false;
 
     public void configurar(PrincipalController principal) {
         this.principal = principal;
 
         UIHelper.configurarTabla(tblEnvios);
+
+        cmbFiltroTransEnvios.getItems().setAll(TODAS);
+        cmbFiltroTransEnvios.setValue(TODAS);
+        cmbFiltroEstadoEnvios.getItems().setAll(TODOS, Operacion.REGISTRADO, Operacion.ENTREGADO, Operacion.CANCELADO);
+        cmbFiltroEstadoEnvios.setValue(TODOS);
 
         colEnvFecha.setCellValueFactory(d -> new SimpleStringProperty(
                 d.getValue().getFecha() != null ? d.getValue().getFecha().format(UIHelper.FORMATO_FECHA) : ""));
@@ -103,6 +117,9 @@ public class EnviosController {
                 principal.obtenerNombreTransportadora(d.getValue().getIdTransportadora())));
         colEnvRemitente.setCellValueFactory(new PropertyValueFactory<>("remitente"));
         colEnvDestinatario.setCellValueFactory(new PropertyValueFactory<>("destinatario"));
+        colEnvDocumento.setCellValueFactory(d -> new SimpleStringProperty(
+                d.getValue().getDocumentoDestinatario() != null && !d.getValue().getDocumentoDestinatario().isBlank()
+                        ? d.getValue().getDocumentoDestinatario() : "-"));
         colEnvPeso.setCellValueFactory(new PropertyValueFactory<>("peso"));
         colEnvCosto.setCellValueFactory(new PropertyValueFactory<>("costo"));
         colEnvEstado.setCellValueFactory(new PropertyValueFactory<>("estado"));
@@ -111,7 +128,21 @@ public class EnviosController {
         UIHelper.configurarColumnaEstadoOperacion(colEnvEstado);
         tblEnvios.setItems(listaEnvios);
 
-        txtBuscarEnvio.textProperty().addListener((obs, o, n) -> aplicarFiltroEnviosEnMemoria());
+        txtBuscarEnvio.textProperty().addListener((obs, o, n) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltroEnviosEnMemoria();
+            }
+        });
+        cmbFiltroTransEnvios.valueProperty().addListener((obs, o, n) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltroEnviosEnMemoria();
+            }
+        });
+        cmbFiltroEstadoEnvios.valueProperty().addListener((obs, o, n) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltroEnviosEnMemoria();
+            }
+        });
 
         configurarFormulario();
     }
@@ -119,9 +150,12 @@ public class EnviosController {
     public void actualizarTransportadoras(List<Transportadora> transportadoras) {
         String seleccionada = cmbEnvioTransportadora.getValue();
         cmbEnvioTransportadora.getItems().clear();
+        List<String> filtroItems = new ArrayList<>();
+        filtroItems.add(TODAS);
         for (Transportadora t : transportadoras) {
             if (t.soportaEnvios()) {
                 cmbEnvioTransportadora.getItems().add(t.getNombre());
+                filtroItems.add(t.getNombre());
             }
         }
         if (seleccionada != null && cmbEnvioTransportadora.getItems().contains(seleccionada)) {
@@ -129,8 +163,23 @@ public class EnviosController {
         } else if (!cmbEnvioTransportadora.getItems().isEmpty()) {
             cmbEnvioTransportadora.setValue(cmbEnvioTransportadora.getItems().get(0));
         }
+
+        String filtroPrevio = cmbFiltroTransEnvios.getValue();
+        actualizandoFiltros = true;
+        try {
+            cmbFiltroTransEnvios.getItems().setAll(filtroItems);
+            if (filtroPrevio != null && filtroItems.contains(filtroPrevio)) {
+                cmbFiltroTransEnvios.setValue(filtroPrevio);
+            } else {
+                cmbFiltroTransEnvios.setValue(TODAS);
+            }
+        } finally {
+            actualizandoFiltros = false;
+        }
+
         actualizarEtiquetaPrefijo(principal.buscarTransportadoraPorNombre(cmbEnvioTransportadora.getValue()));
         tblEnvios.refresh();
+        aplicarFiltroEnviosEnMemoria();
         recalcularTarifaAutomatica(false);
     }
 
@@ -164,7 +213,7 @@ public class EnviosController {
     }
 
     private void configurarFormulario() {
-        debounceCalculo = new PauseTransition(Duration.millis(300));
+        debounceCalculo = new PauseTransition(Duration.millis(250));
         debounceCalculo.setOnFinished(e -> recalcularTarifaAutomatica(false));
 
         txtEnvioPeso.setTextFormatter(new TextFormatter<>(ParserPeso.crearFiltroPeso(this::mostrarError)));
@@ -197,16 +246,33 @@ public class EnviosController {
         txtEnvioGuia.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
         txtEnvioRemitente.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
         txtEnvioDestinatario.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
+        txtEnvioDocumentoDest.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
+        txtEnvioTelefonoDest.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
         txtEnvioPaqueteNombre.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
         txtEnvioPaqueteCantidad.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
+        txtEnvioPaqueteDescripcion.textProperty().addListener((obs, o, n) -> actualizarEstadoBotonGuardar());
 
         reiniciarVistaCalculo();
     }
 
     private void programarRecalculo() {
         ultimoCalculoValido = null;
+        actualizarVistaPesoVolumetrico();
         actualizarEstadoBotonGuardar();
         debounceCalculo.playFromStart();
+    }
+
+    private void actualizarVistaPesoVolumetrico() {
+        if (txtEnvioPesoVolumetrico == null) {
+            return;
+        }
+        try {
+            BigDecimal[] dim = leerDimensionesObligatorias();
+            BigDecimal pesoVol = calculadoraTarifaService.calcularPesoVolumetrico(dim[0], dim[1], dim[2]);
+            txtEnvioPesoVolumetrico.setText(ParserPeso.formatearKg(pesoVol) + " kg");
+        } catch (IllegalArgumentException ex) {
+            txtEnvioPesoVolumetrico.setText("-");
+        }
     }
 
     private void normalizarCampoPeso() {
@@ -270,7 +336,25 @@ public class EnviosController {
 
     private void recalcularTarifaAutomatica(boolean forzado) {
         ultimoCalculoValido = null;
+        actualizarVistaPesoVolumetrico();
+
         String textoPeso = txtEnvioPeso.getText();
+        boolean hayDimension = !textoVacio(txtEnvioLargo) || !textoVacio(txtEnvioAncho) || !textoVacio(txtEnvioAlto);
+        boolean todasDimensiones = !textoVacio(txtEnvioLargo) && !textoVacio(txtEnvioAncho) && !textoVacio(txtEnvioAlto);
+
+        BigDecimal[] dimensiones = null;
+        if (todasDimensiones || hayDimension || forzado) {
+            try {
+                dimensiones = leerDimensionesObligatorias();
+            } catch (IllegalArgumentException ex) {
+                if (forzado || hayDimension) {
+                    mostrarError(ex.getMessage());
+                }
+                reiniciarVistaCalculo();
+                return;
+            }
+        }
+
         if (textoPeso == null || textoPeso.isBlank()) {
             if (forzado) {
                 mostrarError(ParserPeso.MSG_VACIO);
@@ -284,19 +368,19 @@ public class EnviosController {
         BigDecimal pesoReal;
         try {
             pesoReal = ParserPeso.parsearKg(textoPeso);
-            ocultarError();
         } catch (IllegalArgumentException ex) {
             mostrarError(ex.getMessage());
             reiniciarVistaCalculo();
             return;
         }
 
-        BigDecimal[] dimensiones;
-        try {
-            dimensiones = leerDimensionesOpcionales();
-        } catch (IllegalArgumentException ex) {
-            mostrarError(ex.getMessage());
-            reiniciarVistaCalculo();
+        if (dimensiones == null) {
+            if (forzado) {
+                mostrarError(CalculadoraTarifaService.MSG_DIMENSIONES_OBLIGATORIAS);
+            } else {
+                lblResumenTarifaEnvio.setText("Completa largo, ancho y alto en cm para calcular la tarifa.");
+            }
+            reiniciarVistaCalculoSinTextoResumen();
             return;
         }
 
@@ -322,6 +406,7 @@ public class EnviosController {
                     pesoReal, dimensiones[0], dimensiones[1], dimensiones[2], tarifas);
             ultimoCalculoValido = res;
             ocultarError();
+            txtEnvioPesoVolumetrico.setText(ParserPeso.formatearKg(res.getPesoVolumetricoKg()) + " kg");
             txtEnvioCosto.setText(CalculadoraTarifaService.formatearDinero(res.getCostoTotal()));
             lblResumenTarifaEnvio.setText(CalculadoraTarifaService.formatearResumenDesglose(res));
         } catch (IllegalArgumentException ex) {
@@ -331,16 +416,13 @@ public class EnviosController {
         actualizarEstadoBotonGuardar();
     }
 
-    private BigDecimal[] leerDimensionesOpcionales() {
+    private BigDecimal[] leerDimensionesObligatorias() {
         String sLargo = txtEnvioLargo.getText() != null ? txtEnvioLargo.getText().trim() : "";
         String sAncho = txtEnvioAncho.getText() != null ? txtEnvioAncho.getText().trim() : "";
         String sAlto = txtEnvioAlto.getText() != null ? txtEnvioAlto.getText().trim() : "";
 
-        if (sLargo.isEmpty() && sAncho.isEmpty() && sAlto.isEmpty()) {
-            return new BigDecimal[]{null, null, null};
-        }
         if (sLargo.isEmpty() || sAncho.isEmpty() || sAlto.isEmpty()) {
-            throw new IllegalArgumentException("Completa largo, ancho y alto en cm o déjalos vacíos");
+            throw new IllegalArgumentException(CalculadoraTarifaService.MSG_DIMENSIONES_OBLIGATORIAS);
         }
         try {
             BigDecimal largo = new BigDecimal(sLargo.replace(',', '.'));
@@ -349,17 +431,26 @@ public class EnviosController {
             if (largo.compareTo(BigDecimal.ZERO) <= 0
                     || ancho.compareTo(BigDecimal.ZERO) <= 0
                     || alto.compareTo(BigDecimal.ZERO) <= 0) {
-                throw new IllegalArgumentException("Las dimensiones deben ser mayores que 0 cm");
+                throw new IllegalArgumentException("Las dimensiones deben ser mayores que 0 cm.");
+            }
+            if (largo.compareTo(CalculadoraTarifaService.DIMENSION_MAXIMA_CM) > 0
+                    || ancho.compareTo(CalculadoraTarifaService.DIMENSION_MAXIMA_CM) > 0
+                    || alto.compareTo(CalculadoraTarifaService.DIMENSION_MAXIMA_CM) > 0) {
+                throw new IllegalArgumentException("Cada dimensión no puede superar los 300 cm.");
             }
             return new BigDecimal[]{largo, ancho, alto};
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Dimensiones inválidas: usa números en cm");
+            throw new IllegalArgumentException("Dimensiones inválidas: solo números positivos en cm.");
         }
     }
 
     private void actualizarEtiquetaPrefijo(Transportadora t) {
+        String prefijo = t != null ? t.obtenerPrefijoEfectivo() : "";
         if (lblPrefijoEnvio != null) {
-            lblPrefijoEnvio.setText(t != null ? t.obtenerPrefijoEfectivo() + "-" : "-");
+            lblPrefijoEnvio.setText(!prefijo.isEmpty() ? prefijo + "-" : "-");
+        }
+        if (txtEnvioGuia != null && !prefijo.isEmpty()) {
+            txtEnvioGuia.setPromptText(GuiaService.promptNumeroPorPrefijo(prefijo));
         }
     }
 
@@ -396,44 +487,141 @@ public class EnviosController {
         String entradaGuia = txtEnvioGuia.getText() != null ? txtEnvioGuia.getText().trim() : "";
         String remitente = txtEnvioRemitente.getText() != null ? txtEnvioRemitente.getText().trim() : "";
         String destinatario = txtEnvioDestinatario.getText() != null ? txtEnvioDestinatario.getText().trim() : "";
+        String docDest = txtEnvioDocumentoDest.getText() != null ? txtEnvioDocumentoDest.getText().trim() : "";
+        String telDest = txtEnvioTelefonoDest.getText() != null ? txtEnvioTelefonoDest.getText().trim() : "";
 
         String guiaResuelta = null;
-        String errorGuia = null;
+        String errorCampo = null;
+        Integer idEditando = envioEditando != null ? envioEditando.getId() : null;
+
         if (t != null && !entradaGuia.isEmpty()) {
             try {
                 guiaResuelta = resolverGuiaEnvio(t);
                 if (!esGuiaUnica(t.getId(), guiaResuelta)) {
-                    errorGuia = "Esa guía ya está registrada para esta transportadora";
+                    errorCampo = "Esa guía ya está registrada para esta transportadora.";
                 }
             } catch (IllegalArgumentException ex) {
-                errorGuia = ex.getMessage();
+                errorCampo = ex.getMessage();
             }
         }
 
-        if (errorGuia != null) {
-            mostrarError(errorGuia);
-        } else if (lblErrorPesoEnvio.isVisible() && esMensajeDeGuia(lblErrorPesoEnvio.getText())) {
+        boolean remitenteValido = false;
+        if (!remitente.isEmpty()) {
+            try {
+                PaqueteService.validarRemitenteObligatorio(remitente);
+                remitenteValido = true;
+            } catch (IllegalArgumentException ex) {
+                if (errorCampo == null) {
+                    errorCampo = ex.getMessage();
+                }
+            }
+        }
+
+        boolean destinatarioValido = false;
+        if (!destinatario.isEmpty()) {
+            try {
+                PaqueteService.validarNombrePersonaObligatorio(destinatario, "destinatario");
+                destinatarioValido = true;
+            } catch (IllegalArgumentException ex) {
+                if (errorCampo == null) {
+                    errorCampo = ex.getMessage();
+                }
+            }
+        }
+
+        boolean personasDistintas = true;
+        if (remitenteValido && destinatarioValido) {
+            try {
+                PaqueteService.validarRemitenteYDestinatarioDistintos(remitente, destinatario);
+            } catch (IllegalArgumentException ex) {
+                personasDistintas = false;
+                if (errorCampo == null) {
+                    errorCampo = ex.getMessage();
+                }
+            }
+        }
+
+        boolean cedulaValida = false;
+        if (!docDest.isEmpty()) {
+            try {
+                String cedNorm = PaqueteService.validarCedulaObligatoria(docDest);
+                if (destinatarioValido) {
+                    PaqueteService.validarCedulaUnicaPorPersona(cedNorm, destinatario, idEditando, principal.getOperacionesCache());
+                }
+                cedulaValida = true;
+            } catch (IllegalArgumentException ex) {
+                if (errorCampo == null) {
+                    errorCampo = ex.getMessage();
+                }
+            }
+        }
+
+        boolean telefonoValido = false;
+        if (!telDest.isEmpty()) {
+            try {
+                String telNorm = PaqueteService.validarTelefonoObligatorio(telDest);
+                if (destinatarioValido) {
+                    PaqueteService.validarTelefonoUnicoPorPersona(telNorm, destinatario, idEditando, principal.getOperacionesCache());
+                }
+                telefonoValido = true;
+            } catch (IllegalArgumentException ex) {
+                if (errorCampo == null) {
+                    errorCampo = ex.getMessage();
+                }
+            }
+        }
+
+        boolean paqueteValido = true;
+        if (envioEditando == null) {
+            String nomPaq = txtEnvioPaqueteNombre.getText() != null ? txtEnvioPaqueteNombre.getText().trim() : "";
+            String descPaq = txtEnvioPaqueteDescripcion.getText() != null ? txtEnvioPaqueteDescripcion.getText().trim() : "";
+            String cantPaq = txtEnvioPaqueteCantidad.getText() != null ? txtEnvioPaqueteCantidad.getText().trim() : "";
+            paqueteValido = !nomPaq.isEmpty() && !descPaq.isEmpty();
+            if (!cantPaq.isEmpty()) {
+                try {
+                    PaqueteService.validarCantidad(cantPaq);
+                } catch (IllegalArgumentException ex) {
+                    paqueteValido = false;
+                    if (errorCampo == null) {
+                        errorCampo = ex.getMessage();
+                    }
+                }
+            } else {
+                paqueteValido = false;
+            }
+        }
+
+        if (errorCampo != null) {
+            mostrarError(errorCampo);
+        } else if (lblErrorPesoEnvio.isVisible() && esMensajeDeCampoFormulario(lblErrorPesoEnvio.getText())) {
             ocultarError();
         }
 
-        String nomPaq = txtEnvioPaqueteNombre.getText() != null ? txtEnvioPaqueteNombre.getText().trim() : "";
-        boolean productoValido = (envioEditando != null) || !nomPaq.isEmpty();
-
         boolean valido = t != null
                 && guiaResuelta != null
-                && errorGuia == null
-                && !remitente.isEmpty()
-                && !destinatario.isEmpty()
-                && productoValido
+                && errorCampo == null
+                && remitenteValido
+                && destinatarioValido
+                && personasDistintas
+                && cedulaValida
+                && telefonoValido
+                && paqueteValido
                 && ultimoCalculoValido != null;
         btnGuardarEnvio.setDisable(!valido);
     }
 
-    private boolean esMensajeDeGuia(String msg) {
+    private boolean esMensajeDeCampoFormulario(String msg) {
         if (msg == null) {
             return false;
         }
-        return msg.contains("guía") || msg.contains("prefijo");
+        return msg.contains("guía")
+                || msg.contains("prefijo")
+                || msg.contains("cédula")
+                || msg.contains("teléfono")
+                || msg.contains("misma persona")
+                || msg.contains("remitente")
+                || msg.contains("destinatario")
+                || msg.contains("cantidad");
     }
 
     @FXML
@@ -456,27 +644,37 @@ public class EnviosController {
             return;
         }
         if (!esGuiaUnica(t.getId(), guia)) {
-            mostrarError("Esa guía ya está registrada para esta transportadora");
+            mostrarError("Esa guía ya está registrada para esta transportadora.");
             return;
         }
 
-        String remitente = txtEnvioRemitente.getText() != null ? txtEnvioRemitente.getText().trim() : "";
-        String destinatario = txtEnvioDestinatario.getText() != null ? txtEnvioDestinatario.getText().trim() : "";
+        String remitente;
+        String destinatario;
         String obs = txtEnvioObservaciones.getText() != null ? txtEnvioObservaciones.getText().trim() : "";
+        Integer idEditando = envioEditando != null ? envioEditando.getId() : null;
 
-        if (remitente.isEmpty() || destinatario.isEmpty()) {
-            mostrarError("Remitente y destinatario son obligatorios.");
+        try {
+            remitente = PaqueteService.validarRemitenteObligatorio(txtEnvioRemitente.getText());
+            destinatario = PaqueteService.validarNombrePersonaObligatorio(txtEnvioDestinatario.getText(), "destinatario");
+            PaqueteService.validarRemitenteYDestinatarioDistintos(remitente, destinatario);
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
             return;
         }
-        if (remitente.length() > PaqueteService.MAX_NOMBRE_PERSONA
-                || destinatario.length() > PaqueteService.MAX_NOMBRE_PERSONA) {
-            mostrarError("Remitente y destinatario no pueden superar los 100 caracteres.");
+
+        String documentoDestinatario;
+        try {
+            documentoDestinatario = PaqueteService.validarCedulaObligatoria(txtEnvioDocumentoDest.getText());
+            PaqueteService.validarCedulaUnicaPorPersona(documentoDestinatario, destinatario, idEditando, principal.getOperacionesCache());
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
             return;
         }
 
         String telefono;
         try {
-            telefono = PaqueteService.validarTelefonoOpcional(txtEnvioTelefonoDest.getText());
+            telefono = PaqueteService.validarTelefonoObligatorio(txtEnvioTelefonoDest.getText());
+            PaqueteService.validarTelefonoUnicoPorPersona(telefono, destinatario, idEditando, principal.getOperacionesCache());
         } catch (IllegalArgumentException ex) {
             mostrarError(ex.getMessage());
             return;
@@ -485,19 +683,20 @@ public class EnviosController {
         Paquete paqueteInicial = null;
         if (envioEditando == null) {
             String nomPaq;
+            String descPaq;
             int cant;
             try {
                 nomPaq = PaqueteService.normalizarNombreProducto(txtEnvioPaqueteNombre.getText(), Operacion.ENVIO);
+                descPaq = PaqueteService.validarDescripcionPaquete(txtEnvioPaqueteDescripcion.getText(), Operacion.ENVIO);
                 cant = PaqueteService.validarCantidad(txtEnvioPaqueteCantidad.getText());
             } catch (IllegalArgumentException ex) {
                 mostrarError(ex.getMessage());
                 return;
             }
-            String descPaq = txtEnvioPaqueteDescripcion.getText() != null ? txtEnvioPaqueteDescripcion.getText().trim() : "";
             paqueteInicial = new Paquete();
             paqueteInicial.setNombreProducto(nomPaq);
             paqueteInicial.setCantidad(cant);
-            paqueteInicial.setDescripcion(descPaq.isEmpty() ? null : descPaq);
+            paqueteInicial.setDescripcion(descPaq);
         }
 
         BigDecimal pesoReal;
@@ -505,7 +704,7 @@ public class EnviosController {
         ResultadoCalculoTarifa resultadoFinal;
         try {
             pesoReal = ParserPeso.parsearKg(txtEnvioPeso.getText());
-            dimensiones = leerDimensionesOpcionales();
+            dimensiones = leerDimensionesObligatorias();
             List<Tarifa> tarifas = cacheTarifas.get(t.getId());
             if (tarifas == null) {
                 asegurarTarifasAsync(t.getId(), () -> recalcularTarifaAutomatica(false));
@@ -519,7 +718,7 @@ public class EnviosController {
             return;
         }
 
-        BigDecimal pesoNormalizado = resultadoFinal.getPesoRealKg();
+        BigDecimal pesoFacturable = resultadoFinal.getPesoFacturableKg();
         BigDecimal costoCalculado = resultadoFinal.getCostoTotal();
         int idUsuario = UIHelper.obtenerIdUsuarioActual();
         Operacion editando = envioEditando;
@@ -536,8 +735,9 @@ public class EnviosController {
                 op.setGuia(guia);
                 op.setRemitente(remitente);
                 op.setDestinatario(destinatario);
+                op.setDocumentoDestinatario(documentoDestinatario);
                 op.setTelefonoDestinatario(telefono);
-                op.setPeso(pesoNormalizado);
+                op.setPeso(pesoFacturable);
                 op.setCosto(costoCalculado);
                 op.setObservaciones(obs.isEmpty() ? null : obs);
                 operacionDAO.insertarConPaquetes(op, Collections.singletonList(paqFinal));
@@ -546,8 +746,9 @@ public class EnviosController {
                 editando.setGuia(guia);
                 editando.setRemitente(remitente);
                 editando.setDestinatario(destinatario);
+                editando.setDocumentoDestinatario(documentoDestinatario);
                 editando.setTelefonoDestinatario(telefono);
-                editando.setPeso(pesoNormalizado);
+                editando.setPeso(pesoFacturable);
                 editando.setCosto(costoCalculado);
                 editando.setObservaciones(obs.isEmpty() ? null : obs);
                 operacionDAO.actualizar(editando);
@@ -573,6 +774,7 @@ public class EnviosController {
         txtEnvioLargo.clear();
         txtEnvioAncho.clear();
         txtEnvioAlto.clear();
+        txtEnvioPesoVolumetrico.setText("-");
         txtEnvioPaqueteNombre.clear();
         txtEnvioPaqueteCantidad.setText("1");
         txtEnvioPaqueteDescripcion.clear();
@@ -607,6 +809,7 @@ public class EnviosController {
         txtEnvioGuia.setText(numSeparado);
         txtEnvioRemitente.setText(op.getRemitente());
         txtEnvioDestinatario.setText(op.getDestinatario());
+        txtEnvioDocumentoDest.setText(op.getDocumentoDestinatario() != null ? op.getDocumentoDestinatario() : "");
         txtEnvioTelefonoDest.setText(op.getTelefonoDestinatario() != null ? op.getTelefonoDestinatario() : "");
         ignorarEventosPeso = true;
         txtEnvioPeso.setText(op.getPeso() != null ? ParserPeso.formatearKg(op.getPeso()) : "");
@@ -615,6 +818,7 @@ public class EnviosController {
         txtEnvioLargo.clear();
         txtEnvioAncho.clear();
         txtEnvioAlto.clear();
+        txtEnvioPesoVolumetrico.setText("-");
         txtEnvioPaqueteNombre.clear();
         txtEnvioPaqueteCantidad.setText("1");
         txtEnvioPaqueteDescripcion.clear();
@@ -629,6 +833,7 @@ public class EnviosController {
         txtEnvioGuia.clear();
         txtEnvioRemitente.clear();
         txtEnvioDestinatario.clear();
+        txtEnvioDocumentoDest.clear();
         txtEnvioTelefonoDest.clear();
         ignorarEventosPeso = true;
         txtEnvioPeso.clear();
@@ -637,6 +842,7 @@ public class EnviosController {
         txtEnvioLargo.clear();
         txtEnvioAncho.clear();
         txtEnvioAlto.clear();
+        txtEnvioPesoVolumetrico.setText("-");
         txtEnvioPaqueteNombre.clear();
         txtEnvioPaqueteCantidad.setText("1");
         txtEnvioPaqueteDescripcion.clear();
@@ -712,11 +918,24 @@ public class EnviosController {
         Integer idSeleccionado = seleccionada != null ? seleccionada.getId() : null;
 
         String texto = normalizarTexto(txtBuscarEnvio.getText());
+        String filtroTrans = cmbFiltroTransEnvios.getValue();
+        String filtroEstado = cmbFiltroEstadoEnvios.getValue();
+
         List<Operacion> filtrados = new ArrayList<>();
         for (Operacion op : enviosBase) {
-            if (texto.isEmpty() || coincideBusqueda(op, texto)) {
-                filtrados.add(op);
+            if (filtroTrans != null && !TODAS.equals(filtroTrans)) {
+                String nomTrans = principal.obtenerNombreTransportadora(op.getIdTransportadora());
+                if (!filtroTrans.equals(nomTrans)) {
+                    continue;
+                }
             }
+            if (filtroEstado != null && !TODOS.equals(filtroEstado) && !filtroEstado.equals(op.getEstado())) {
+                continue;
+            }
+            if (!texto.isEmpty() && !coincideBusqueda(op, texto)) {
+                continue;
+            }
+            filtrados.add(op);
         }
         listaEnvios.setAll(filtrados);
         if (idSeleccionado != null) {
@@ -730,9 +949,16 @@ public class EnviosController {
     }
 
     private boolean coincideBusqueda(Operacion op, String textoNormalizado) {
+        String cedula = PaqueteService.normalizarCedula(op.getDocumentoDestinatario());
+        String busqCed = PaqueteService.normalizarCedula(txtBuscarEnvio.getText());
         return GuiaService.coincideGuia(op.getGuia(), txtBuscarEnvio.getText())
                 || normalizarTexto(op.getRemitente()).contains(textoNormalizado)
-                || normalizarTexto(op.getDestinatario()).contains(textoNormalizado);
+                || normalizarTexto(op.getDestinatario()).contains(textoNormalizado)
+                || (!busqCed.isEmpty() && !cedula.isEmpty() && cedula.contains(busqCed));
+    }
+
+    private static boolean textoVacio(TextField campo) {
+        return campo == null || campo.getText() == null || campo.getText().trim().isEmpty();
     }
 
     private static String normalizarTexto(String texto) {
@@ -746,7 +972,15 @@ public class EnviosController {
 
     @FXML
     private void limpiarFiltroEnvios() {
-        txtBuscarEnvio.clear();
+        actualizandoFiltros = true;
+        try {
+            cmbFiltroTransEnvios.setValue(TODAS);
+            cmbFiltroEstadoEnvios.setValue(TODOS);
+            txtBuscarEnvio.clear();
+        } finally {
+            actualizandoFiltros = false;
+        }
+        aplicarFiltroEnviosEnMemoria();
     }
 
     private void mostrarError(String mensaje) {

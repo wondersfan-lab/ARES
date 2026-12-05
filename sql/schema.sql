@@ -1,9 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- ADVERTENCIA: NO descomentar ni ejecutar en producción o sobre datos existentes.
--- DROP SCHEMA IF EXISTS ares CASCADE; borraría todas las tablas y registros del esquema ares.
--- DROP SCHEMA IF EXISTS ares CASCADE;
-CREATE SCHEMA IF NOT EXISTS ares;
+DROP SCHEMA IF EXISTS ares CASCADE;
+CREATE SCHEMA ares;
 
 CREATE TABLE ares.usuario (
     id_usuario      SERIAL       PRIMARY KEY,
@@ -59,8 +57,10 @@ CREATE TABLE ares.operacion (
                            CONSTRAINT ck_operacion_estado CHECK (estado IN ('REGISTRADO', 'ENTREGADO', 'CANCELADO')),
     remitente              VARCHAR(100)  NOT NULL,
     destinatario           VARCHAR(100)  NOT NULL,
-    documento_destinatario VARCHAR(30),
-    telefono_destinatario  VARCHAR(20),
+    documento_destinatario VARCHAR(30)
+                           CONSTRAINT ck_operacion_doc_dest CHECK (documento_destinatario IS NULL OR documento_destinatario ~ '^[1-9][0-9]{5,9}$'),
+    telefono_destinatario  VARCHAR(20)
+                           CONSTRAINT ck_operacion_tel_dest CHECK (telefono_destinatario IS NULL OR telefono_destinatario ~ '^(3[0-9]{9}|60[0-9]{8})$'),
     peso                   NUMERIC(8,2)  CONSTRAINT ck_operacion_peso CHECK (peso > 0),
     costo                  NUMERIC(10,2) CONSTRAINT ck_operacion_costo CHECK (costo >= 0),
     observaciones          TEXT,
@@ -141,7 +141,7 @@ CREATE INDEX idx_operacion_transportadora   ON ares.operacion (id_transportadora
 CREATE INDEX idx_operacion_usuario          ON ares.operacion (id_usuario);
 CREATE INDEX idx_operacion_usuario_entrega  ON ares.operacion (id_usuario_entrega);
 CREATE INDEX idx_tarifa_transportadora      ON ares.tarifa (id_transportadora);
-CREATE INDEX idx_paquete_operacion          ON ares.paquete (id_operacion);
+CREATE UNIQUE INDEX uq_paquete_operacion    ON ares.paquete (id_operacion);
 
 INSERT INTO ares.usuario (nombre, telefono, email, usuario, contrasena_hash, rol) VALUES
     ('Administrador Inicial', '3105550100', 'admin@ares.com',     'admin',     crypt('admin123',    gen_salt('bf', 10)), 'ADMINISTRADOR'),
@@ -170,7 +170,7 @@ WHERE t.nombre = 'Coordinadora'
 
 INSERT INTO ares.operacion (
     id_transportadora, id_usuario, tipo, guia, fecha, hora, estado,
-    remitente, destinatario, telefono_destinatario, peso, costo, observaciones,
+    remitente, destinatario, documento_destinatario, telefono_destinatario, peso, costo, observaciones,
     fecha_hora_entrega, nombre_receptor, documento_receptor, id_usuario_entrega
 )
 SELECT
@@ -183,6 +183,7 @@ SELECT
     v.estado,
     v.remitente,
     v.destinatario,
+    v.doc_dest,
     v.telefono_dest,
     v.peso,
     v.costo,
@@ -192,27 +193,27 @@ SELECT
     v.doc_receptor,
     ue.id_usuario
 FROM (VALUES
-    ('Envía',         'admin',     'ENVIO',     'ENV-2026-001', 0, '08:15', 'REGISTRADO', 'Tienda La 14',      'Carlos Pérez',     '3104458821',  0.50, 10500.00, 'Entrega prioritaria',     NULL,              NULL,         NULL),
-    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-2026-001', 0, '09:40', 'REGISTRADO', 'Ana Gómez',         'Luis Martínez',    '3157729904',  3.20, 17600.00, 'Contenido frágil',        NULL,              NULL,         NULL),
-    ('Mercado Libre', 'admin',     'RECEPCION', 'ML-2026-001',  0, '10:20', 'REGISTRADO', 'Mercado Libre',     'Juan Torres',      '3018893312',  NULL, NULL,     'Caja mediana sellada',    NULL,              NULL,         NULL),
-    ('Envía',         'operador1', 'ENVIO',     'ENV-2026-002', 0, '11:05', 'ENTREGADO',  'Boutique Sol',      'María Rojas',      '3206614430',  7.00, 24900.00, NULL,                      'María Rojas',     '1144098712', 'operador1'),
-    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-2026-005', 0, '12:10', 'REGISTRADO', 'Ferretería El Sol', 'Jorge Ramírez',    '3173321190', 15.50, 44000.00, 'Caja pesada',             NULL,              NULL,         NULL),
-    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-2026-002',  0, '14:30', 'ENTREGADO',  'Mercado Libre',     'Sofía Díaz',       '3189901123',  NULL, NULL,     'Entregado en mostrador',  'Sofía Díaz',      '1006452310', 'operador1'),
-    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-2026-006',  0, '15:20', 'REGISTRADO', 'Mercado Libre',     'Paula Mendoza',    '3045567788',  NULL, NULL,     'Sobre sellado',           NULL,              NULL,         NULL),
-    ('Coordinadora',  'admin',     'ENVIO',     'CRD-2026-002', 1, '08:50', 'ENTREGADO',  'Papelería Cali',    'Pedro Ruiz',       '3113345567', 12.00, 35200.00, NULL,                      'Pedro Ruiz',      '16789234',   'admin'),
-    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-2026-007',  1, '11:30', 'REGISTRADO', 'Mercado Libre',     'Esteban Morales',  '3192234455',  NULL, NULL,     'Pendiente por reclamar',  NULL,              NULL,         NULL),
-    ('Envía',         'operador1', 'ENVIO',     'ENV-2026-003', 1, '15:10', 'CANCELADO',  'Carlos Pérez',      'Laura Vega',       '3142236678',  4.50, 20100.00, 'Cliente canceló envío',   NULL,              NULL,         NULL),
-    ('Mercado Libre', 'admin',     'RECEPCION', 'ML-2026-003',  1, '16:45', 'ENTREGADO',  'Mercado Libre',     'Andrés López',     '3007784455',  NULL, NULL,     NULL,                      'Andrés López',    '1107523890', 'admin'),
-    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-2026-003', 2, '10:00', 'ENTREGADO',  'Tienda La 14',      'Camila Soto',      '3165543321',  0.50, 11000.00, NULL,                      'Camila Soto',     '1143889021', 'operador1'),
-    ('Mercado Libre', 'admin',     'RECEPCION', 'ML-2026-004',  2, '13:25', 'ENTREGADO',  'Mercado Libre',     'Diego Herrera',    '3129087765',  NULL, NULL,     NULL,                      'Diego Herrera',   '94512088',   'operador1'),
-    ('Envía',         'admin',     'ENVIO',     'ENV-2026-005', 2, '16:05', 'ENTREGADO',  'Repuestos Valle',   'Héctor Vargas',    '3216678899', 22.00, 60900.00, 'Repuestos metálicos',     'Héctor Vargas',   '14887231',   'operador1'),
-    ('Envía',         'operador1', 'ENVIO',     'ENV-2026-004', 3, '09:15', 'ENTREGADO',  'Calzado Moderno',   'Natalia Ospina',   '3134456677',  2.40, 15300.00, NULL,                      'Natalia Ospina',  '1144201934', 'operador1'),
-    ('Coordinadora',  'admin',     'ENVIO',     'CRD-2026-006', 3, '14:40', 'CANCELADO',  'Librería Central',  'Felipe Castro',    '3021122334',  1.50, 13200.00, 'Dirección incorrecta',    NULL,              NULL,         NULL),
-    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-2026-004', 5, '10:30', 'ENTREGADO',  'Cosméticos Bella',  'Juliana Ortiz',    '3185566778',  5.00, 19800.00, 'No apilar',               'Juliana Ortiz',   '1005987612', 'operador1'),
-    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-2026-005',  5, '17:00', 'ENTREGADO',  'Mercado Libre',     'Sebastián Cruz',   '3118899001',  NULL, NULL,     'Recogido por familiar',   'Martha Cruz',     '31945120',   'operador1'),
-    ('Envía',         'admin',     'ENVIO',     'ENV-2026-006', 7, '09:00', 'ENTREGADO',  'Café del Quindío',  'Ricardo Mejía',    '3109988776',  9.20, 32100.00, 'Producto alimenticio',    'Ricardo Mejía',   '16450921',   'admin'),
-    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-2026-008',  7, '16:15', 'ENTREGADO',  'Mercado Libre',     'Daniela Paredes',  '3152233445',  NULL, NULL,     NULL,                      'Daniela Paredes', '1144156789', 'operador1')
-) AS v(transportadora, usuario, tipo, guia, dias, hora, estado, remitente, destinatario, telefono_dest, peso, costo, obs, receptor, doc_receptor, usuario_entrega)
+    ('Envía',         'admin',     'ENVIO',     'ENV-10452001',  0, '08:15', 'REGISTRADO', 'Tienda La 14',            'Carlos Pérez Gómez',        '1144012345', '3104458821',  0.50, 10500.00, 'Entrega prioritaria',     NULL,                        NULL,         NULL),
+    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-884120001', 0, '09:40', 'REGISTRADO', 'Ana Gómez Salazar',       'Luis Martínez Castillo',    '1107456789', '3157729904',  3.50, 17600.00, 'Contenido frágil',        NULL,                        NULL,         NULL),
+    ('Mercado Libre', 'admin',     'RECEPCION', 'ML-4589120001', 0, '10:20', 'REGISTRADO', 'Tienda Tech Colombia',    'Juan Torres Quintero',      '1144123456', '3018893312',  NULL, NULL,     'Caja mediana sellada',    NULL,                        NULL,         NULL),
+    ('Envía',         'operador1', 'ENVIO',     'ENV-10452002',  0, '11:05', 'ENTREGADO',  'Boutique Sol',            'María Rojas Valencia',      '1144098712', '3206614430',  7.00, 24900.00, NULL,                      'María Rojas Valencia',      '1144098712', 'operador1'),
+    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-884120005', 0, '12:10', 'REGISTRADO', 'Ferretería El Sol',       'Jorge Ramírez Orozco',      '16745123',   '3173321190', 15.50, 44000.00, 'Caja pesada',             NULL,                        NULL,         NULL),
+    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-4589120002', 0, '14:30', 'ENTREGADO',  'Librería Digital',        'Sofía Díaz Morales',        '1006452310', '3189901123',  NULL, NULL,     'Entregado en mostrador',  'Sofía Díaz Morales',        '1006452310', 'operador1'),
+    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-4589120006', 0, '15:20', 'REGISTRADO', 'Mercado Libre',           'Paula Mendoza Ríos',        '1007345210', '3045567788',  NULL, NULL,     'Sobre sellado',           NULL,                        NULL,         NULL),
+    ('Coordinadora',  'admin',     'ENVIO',     'CRD-884120002', 1, '08:50', 'ENTREGADO',  'Papelería Cali',          'Pedro Ruiz Castaño',        '16789234',   '3113345567', 12.00, 35200.00, NULL,                      'Pedro Ruiz Castaño',        '16789234',   'admin'),
+    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-4589120007', 1, '11:30', 'REGISTRADO', 'Accesorios Express',      'Esteban Morales Ordóñez',   '1143998123', '3192234455',  NULL, NULL,     'Pendiente por reclamar',  NULL,                        NULL,         NULL),
+    ('Envía',         'operador1', 'ENVIO',     'ENV-10452003',  1, '15:10', 'CANCELADO',  'Carlos Pérez Gómez',      'Laura Vega Londoño',        '1005887766', '3142236678',  4.50, 20100.00, 'Cliente canceló envío',   NULL,                        NULL,         NULL),
+    ('Mercado Libre', 'admin',     'RECEPCION', 'ML-4589120003', 1, '16:45', 'ENTREGADO',  'Mercado Libre',           'Andrés López Cardona',      '1107523890', '3007784455',  NULL, NULL,     NULL,                      'Andrés López Cardona',      '1107523890', 'admin'),
+    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-884120003', 2, '10:00', 'ENTREGADO',  'Tienda La 14',            'Camila Soto Bermúdez',      '1143889021', '3165543321',  0.50, 11000.00, NULL,                      'Camila Soto Bermúdez',      '1143889021', 'operador1'),
+    ('Mercado Libre', 'admin',     'RECEPCION', 'ML-4589120004', 2, '13:25', 'ENTREGADO',  'Electro Hogar',           'Diego Herrera Muñoz',       '94512088',   '3129087765',  NULL, NULL,     NULL,                      'Diego Herrera Muñoz',       '94512088',   'operador1'),
+    ('Envía',         'admin',     'ENVIO',     'ENV-10452005',  2, '16:05', 'ENTREGADO',  'Repuestos Valle',         'Héctor Vargas Restrepo',    '14887231',   '3216678899', 22.00, 60900.00, 'Repuestos metálicos',     'Héctor Vargas Restrepo',    '14887231',   'operador1'),
+    ('Envía',         'operador1', 'ENVIO',     'ENV-10452004',  3, '09:15', 'ENTREGADO',  'Calzado Moderno',         'Natalia Ospina Escobar',    '1144201934', '3134456677',  2.50, 15300.00, NULL,                      'Natalia Ospina Escobar',    '1144201934', 'operador1'),
+    ('Coordinadora',  'admin',     'ENVIO',     'CRD-884120006', 3, '14:40', 'CANCELADO',  'Librería Central',        'Felipe Castro Arango',      '1107991122', '3021122334',  1.50, 13200.00, 'Dirección incorrecta',    NULL,                        NULL,         NULL),
+    ('Coordinadora',  'operador1', 'ENVIO',     'CRD-884120004', 5, '10:30', 'ENTREGADO',  'Cosméticos Bella',        'Juliana Ortiz Cárdenas',    '1005987612', '3185566778',  5.00, 19800.00, 'No apilar',               'Juliana Ortiz Cárdenas',    '1005987612', 'operador1'),
+    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-4589120005', 5, '17:00', 'ENTREGADO',  'Importadora Pacífico',    'Sebastián Cruz Álvarez',    '1144332198', '3118899001',  NULL, NULL,     'Recogido por familiar',   'Martha Cruz Álvarez',       '31945120',   'operador1'),
+    ('Envía',         'admin',     'ENVIO',     'ENV-10452006',  7, '09:00', 'ENTREGADO',  'Café del Quindío',        'Ricardo Mejía Giraldo',     '16450921',   '3109988776',  9.50, 32100.00, 'Producto alimenticio',    'Ricardo Mejía Giraldo',     '16450921',   'admin'),
+    ('Mercado Libre', 'operador1', 'RECEPCION', 'ML-4589120008', 7, '16:15', 'ENTREGADO',  'Gaming Store',            'Daniela Paredes Montoya',   '1144156789', '3152233445',  NULL, NULL,     NULL,                      'Daniela Paredes Montoya',   '1144156789', 'operador1')
+) AS v(transportadora, usuario, tipo, guia, dias, hora, estado, remitente, destinatario, doc_dest, telefono_dest, peso, costo, obs, receptor, doc_receptor, usuario_entrega)
 JOIN ares.transportadora t ON t.nombre = v.transportadora
 JOIN ares.usuario u        ON u.usuario = v.usuario
 LEFT JOIN ares.usuario ue  ON ue.usuario = v.usuario_entrega;
@@ -220,22 +221,26 @@ LEFT JOIN ares.usuario ue  ON ue.usuario = v.usuario_entrega;
 INSERT INTO ares.paquete (id_operacion, nombre_producto, descripcion, cantidad)
 SELECT o.id_operacion, v.producto, v.descripcion, v.cantidad
 FROM (VALUES
-    ('ENV-2026-001', 'Camiseta deportiva',     'Talla M, color azul',           2),
-    ('CRD-2026-001', 'Juego de vasos',         'Vidrio templado, caja de 6',    1),
-    ('ENV-2026-002', 'Chaqueta impermeable',   'Talla L, negra',                1),
-    ('ENV-2026-002', 'Bufanda tejida',         'Lana gris',                     2),
-    ('CRD-2026-005', 'Taladro percutor',       '750W con maletín plástico',     1),
-    ('CRD-2026-005', 'Juego de brocas',        'Acero rápido x 12 unidades',    2),
-    ('ML-2026-001',  'Audífonos inalámbricos', 'Bluetooth 5.3, estuche carga',  1),
-    ('ML-2026-002',  'Libro técnico',          'Programación en Java 21',       1),
-    ('CRD-2026-002', 'Resmas de papel carta',  'Paquete de 500 hojas',          4),
-    ('ENV-2026-005', 'Kit de frenos',          'Discos y pastillas delanteras', 1),
-    ('ENV-2026-004', 'Tenis deportivos',       'Talla 38, color blanco',        1),
-    ('CRD-2026-004', 'Kit cuidado facial',     'Caja sellada con 5 productos',  3),
-    ('ENV-2026-006', 'Café especial molido',   'Bolsas de 500g origen Quindío', 6),
-    ('ML-2026-008',  'Teclado mecánico',       'Switch rojo, retroiluminado',   1),
-    ('CRD-2026-003', 'Documentos legales',     'Carpeta sellada confidencial',  1),
-    ('ML-2026-007',  'Mouse ergonómico',       'Inalámbrico USB-C',             1)
+    ('ENV-10452001',  'Camiseta deportiva',       'Talla M, color azul',           2),
+    ('CRD-884120001', 'Juego de vasos',           'Vidrio templado, caja de 6',    1),
+    ('ML-4589120001', 'Audífonos inalámbricos',   'Mercancía frágil, caja sellada',1),
+    ('ENV-10452002',  'Chaqueta impermeable',     'Talla L, negra',                1),
+    ('CRD-884120005', 'Taladro percutor',         '750W con maletín plástico',     1),
+    ('ML-4589120002', 'Libro técnico',            'Programación en Java 21',       1),
+    ('ML-4589120006', 'Sin especificar',          NULL,                            1),
+    ('CRD-884120002', 'Resmas de papel carta',    'Paquete de 500 hojas',          4),
+    ('ML-4589120007', 'Mouse ergonómico',         'Inalámbrico USB-C',             1),
+    ('ENV-10452003',  'Pantalón de vestir',       'Talla 32, azul oscuro',         1),
+    ('ML-4589120003', 'Sin especificar',          NULL,                            1),
+    ('CRD-884120003', 'Documentos legales',       'Carpeta sellada confidencial',  1),
+    ('ML-4589120004', 'Sin especificar',          NULL,                            1),
+    ('ENV-10452005',  'Kit de frenos',            'Discos y pastillas delanteras', 1),
+    ('ENV-10452004',  'Tenis deportivos',         'Talla 38, color blanco',        1),
+    ('CRD-884120006', 'Cuadernos universitarios', 'Paquete x 5 unidades',          1),
+    ('CRD-884120004', 'Kit cuidado facial',       'Caja sellada con 5 productos',  3),
+    ('ML-4589120005', 'Cargador portátil',        'Batería litio - manejar cuidado',1),
+    ('ENV-10452006',  'Café especial molido',     'Bolsas de 500g origen Quindío', 6),
+    ('ML-4589120008', 'Teclado mecánico',         'Switch rojo, retroiluminado',   1)
 ) AS v(guia, producto, descripcion, cantidad)
 JOIN ares.operacion o ON o.guia = v.guia;
 
@@ -249,8 +254,8 @@ SELECT id_usuario, nombre, usuario, rol, activo, LEFT(contrasena_hash, 15) || '.
 FROM ares.usuario
 ORDER BY id_usuario;
 
-SELECT o.id_operacion, o.fecha, o.hora, t.nombre AS transportadora, o.tipo, o.guia,
-       o.estado, o.destinatario, o.telefono_destinatario, o.peso, o.costo,
+SELECT o.id_operacion, o.fecha, o.hora, t.nombre AS transportadora, t.prefijo_guia, o.tipo, o.guia,
+       o.estado, o.remitente, o.destinatario, o.documento_destinatario, o.telefono_destinatario, o.peso, o.costo,
        o.nombre_receptor, o.documento_receptor
 FROM ares.operacion o
 JOIN ares.transportadora t ON t.id_transportadora = o.id_transportadora

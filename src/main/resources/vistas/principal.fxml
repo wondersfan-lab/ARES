@@ -92,14 +92,7 @@
 
     <center>
         <ScrollPane fitToWidth="true" fitToHeight="true" style="-fx-background: transparent; -fx-border-color: transparent;">
-            <StackPane fx:id="stackPantallas" style="-fx-background-color: transparent; -fx-padding: 22 26;">
-                <fx:include fx:id="vistaDashboard" source="vista_dashboard.fxml" />
-                <fx:include fx:id="vistaEnvios" source="vista_envios.fxml" visible="false" managed="false" />
-                <fx:include fx:id="vistaPaquetes" source="vista_paquetes.fxml" visible="false" managed="false" />
-                <fx:include fx:id="vistaRecepcion" source="vista_recepcion.fxml" visible="false" managed="false" />
-                <fx:include fx:id="vistaTarifas" source="vista_tarifas.fxml" visible="false" managed="false" />
-                <fx:include fx:id="vistaUsuarios" source="vista_usuarios.fxml" visible="false" managed="false" />
-            </StackPane>
+            <StackPane fx:id="stackPantallas" style="-fx-background-color: transparent; -fx-padding: 22 26;" />
         </ScrollPane>
     </center>
 

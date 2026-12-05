@@ -47,7 +47,7 @@ BEGIN
     SELECT id_usuario INTO v_id_admin FROM ares.usuario WHERE usuario = 'admin';
     BEGIN
         INSERT INTO ares.operacion (id_transportadora, id_usuario, tipo, guia, remitente, destinatario)
-        VALUES (v_id_envia, v_id_admin, 'ENVIO', 'TEST-SIN-PESO', 'Remitente', 'Destinatario');
+        VALUES (v_id_envia, v_id_admin, 'ENVIO', 'ENV-99999999', 'Remitente', 'Destinatario');
     EXCEPTION
         WHEN check_violation THEN
             v_bloqueado := TRUE;
@@ -64,7 +64,7 @@ DECLARE
     v_id_op     INT;
     v_bloqueado BOOLEAN := FALSE;
 BEGIN
-    SELECT id_operacion INTO v_id_op FROM ares.operacion WHERE guia = 'ML-2026-001';
+    SELECT id_operacion INTO v_id_op FROM ares.operacion WHERE guia = 'ML-4589120001';
     BEGIN
         UPDATE ares.operacion
         SET estado = 'ENTREGADO'
@@ -87,7 +87,7 @@ DECLARE
     v_bloqueado BOOLEAN := FALSE;
     v_detalle   TEXT;
 BEGIN
-    SELECT id_operacion INTO v_id_op FROM ares.operacion WHERE guia = 'ENV-2026-003';
+    SELECT id_operacion INTO v_id_op FROM ares.operacion WHERE guia = 'ENV-10452003';
     SELECT id_usuario INTO v_id_admin FROM ares.usuario WHERE usuario = 'admin';
     BEGIN
         UPDATE ares.operacion
@@ -116,13 +116,13 @@ DECLARE
     v_activas  INT;
     v_ingresos NUMERIC(12,2);
 BEGIN
-    SELECT id_operacion INTO v_id_op FROM ares.operacion WHERE guia = 'ML-2026-001';
+    SELECT id_operacion INTO v_id_op FROM ares.operacion WHERE guia = 'ML-4589120001';
     SELECT id_usuario INTO v_id_oper FROM ares.usuario WHERE usuario = 'operador1';
 
     UPDATE ares.operacion
     SET estado = 'ENTREGADO',
         fecha_hora_entrega = now(),
-        nombre_receptor = 'Juan Torres',
+        nombre_receptor = 'Juan Torres Quintero',
         documento_receptor = '1144123456',
         id_usuario_entrega = v_id_oper
     WHERE id_operacion = v_id_op AND estado = 'REGISTRADO';
@@ -167,7 +167,6 @@ DECLARE
     v_bloqueado_chk BOOLEAN := FALSE;
     v_bloqueado_uq  BOOLEAN := FALSE;
 BEGIN
-    -- Prefijo inválido (minúsculas / números / < 2 chars) debe fallar CHECK
     BEGIN
         INSERT INTO ares.transportadora (nombre, tipo_servicio, prefijo_guia)
         VALUES ('Prueba Prefijo Malo', 'ENVIO', 'e1');
@@ -180,7 +179,6 @@ BEGIN
         RAISE EXCEPTION 'FALLO PRUEBA 8A: Se permitió un prefijo_guia inválido (e1)';
     END IF;
 
-    -- Prefijo duplicado ('ENV') debe fallar UNIQUE
     BEGIN
         INSERT INTO ares.transportadora (nombre, tipo_servicio, prefijo_guia)
         VALUES ('Prueba Prefijo Duplicado', 'ENVIO', 'ENV');
@@ -198,38 +196,49 @@ END $$;
 
 DO $$
 DECLARE
-    v_id_ml    INT;
-    v_id_admin INT;
-    v_id_op    INT;
-    v_doc      VARCHAR(30);
+    v_id_ml         INT;
+    v_id_admin      INT;
+    v_bloqueado_tel BOOLEAN := FALSE;
+    v_bloqueado_doc BOOLEAN := FALSE;
 BEGIN
     SELECT id_transportadora INTO v_id_ml FROM ares.transportadora WHERE nombre = 'Mercado Libre';
     SELECT id_usuario INTO v_id_admin FROM ares.usuario WHERE usuario = 'admin';
 
-    -- Recepción con documento_destinatario poblado
-    INSERT INTO ares.operacion (
-        id_transportadora, id_usuario, tipo, guia, remitente, destinatario,
-        documento_destinatario, telefono_destinatario
-    ) VALUES (
-        v_id_ml, v_id_admin, 'RECEPCION', 'ML-TESTDOC999', 'Mercado Libre', 'Cliente Prueba',
-        '1144098712', '3001112233'
-    ) RETURNING id_operacion INTO v_id_op;
+    BEGIN
+        INSERT INTO ares.operacion (
+            id_transportadora, id_usuario, tipo, guia, remitente, destinatario,
+            documento_destinatario, telefono_destinatario
+        ) VALUES (
+            v_id_ml, v_id_admin, 'RECEPCION', 'ML-9999111101', 'Tienda Prueba', 'Cliente Prueba Uno',
+            '1144098712', '31261670901'
+        );
+    EXCEPTION
+        WHEN check_violation THEN
+            v_bloqueado_tel := TRUE;
+    END;
 
-    SELECT documento_destinatario INTO v_doc FROM ares.operacion WHERE id_operacion = v_id_op;
-    IF v_doc IS DISTINCT FROM '1144098712' THEN
-        RAISE EXCEPTION 'FALLO PRUEBA 9A: documento_destinatario esperado 1144098712, obtenido %', v_doc;
+    IF NOT v_bloqueado_tel THEN
+        RAISE EXCEPTION 'FALLO PRUEBA 9A: Se permitió un teléfono de 11 dígitos';
     END IF;
 
-    -- Recepción antigua con documento_destinatario NULL debe permitirse en la base
-    INSERT INTO ares.operacion (
-        id_transportadora, id_usuario, tipo, guia, remitente, destinatario,
-        documento_destinatario, telefono_destinatario
-    ) VALUES (
-        v_id_ml, v_id_admin, 'RECEPCION', 'ML-TESTNULL999', 'Mercado Libre', 'Cliente Antiguo',
-        NULL, '3001112233'
-    );
+    BEGIN
+        INSERT INTO ares.operacion (
+            id_transportadora, id_usuario, tipo, guia, remitente, destinatario,
+            documento_destinatario, telefono_destinatario
+        ) VALUES (
+            v_id_ml, v_id_admin, 'RECEPCION', 'ML-9999222202', 'Tienda Prueba', 'Cliente Prueba Dos',
+            '0123456', '3126167090'
+        );
+    EXCEPTION
+        WHEN check_violation THEN
+            v_bloqueado_doc := TRUE;
+    END;
 
-    RAISE NOTICE 'OK PRUEBA 9: Columna documento_destinatario (con valor y NULL) validada.';
+    IF NOT v_bloqueado_doc THEN
+        RAISE EXCEPTION 'FALLO PRUEBA 9B: Se permitió una cédula iniciada en 0';
+    END IF;
+
+    RAISE NOTICE 'OK PRUEBA 9: Restricciones CHECK de teléfono colombiano (10 dígitos) y cédula validadas.';
 END $$;
 
 ROLLBACK;

@@ -3,6 +3,7 @@ package com.uniajc.controlador;
 import com.uniajc.dao.OperacionDAO;
 import com.uniajc.dao.OperacionDAO.ResumenDashboard;
 import com.uniajc.modelo.Operacion;
+import com.uniajc.modelo.Transportadora;
 import com.uniajc.servicios.CalculadoraTarifaService;
 import com.uniajc.servicios.ExportadorExcel;
 import com.uniajc.servicios.ExportadorExcel.ResultadoExportacion;
@@ -33,6 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DashboardController {
 
+    private static final String TODAS = "TODAS";
+
     @FXML private Label lblOperacionesActivas;
     @FXML private Label lblTotalPaquetes;
     @FXML private Label lblTotalTransportadoras;
@@ -42,6 +45,7 @@ public class DashboardController {
     @FXML private Button btnCancelarOperacion;
 
     @FXML private TextField txtBuscarGuia;
+    @FXML private ComboBox<String> cmbFiltroTransportadora;
     @FXML private ComboBox<String> cmbFiltroTipo;
     @FXML private ComboBox<String> cmbFiltroEstado;
 
@@ -67,6 +71,9 @@ public class DashboardController {
 
         UIHelper.configurarTabla(tblOperaciones);
 
+        cmbFiltroTransportadora.getItems().setAll(TODAS);
+        cmbFiltroTransportadora.setValue(TODAS);
+
         cmbFiltroTipo.getItems().setAll("TODOS", Operacion.ENVIO, Operacion.RECEPCION);
         cmbFiltroTipo.setValue("TODOS");
 
@@ -89,6 +96,11 @@ public class DashboardController {
         tblOperaciones.setItems(listaOperaciones);
 
         txtBuscarGuia.textProperty().addListener((obs, oldVal, newVal) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltrosEnMemoria();
+            }
+        });
+        cmbFiltroTransportadora.valueProperty().addListener((obs, oldVal, newVal) -> {
             if (!actualizandoFiltros) {
                 aplicarFiltrosEnMemoria();
             }
@@ -120,6 +132,32 @@ public class DashboardController {
         aplicarFiltrosEnMemoria();
     }
 
+    public void actualizarTransportadoras(List<Transportadora> transportadoras) {
+        String previa = cmbFiltroTransportadora.getValue();
+        List<String> items = new ArrayList<>();
+        items.add(TODAS);
+        if (transportadoras != null) {
+            for (Transportadora t : transportadoras) {
+                if (t != null && t.getNombre() != null && !t.getNombre().isBlank()) {
+                    items.add(t.getNombre());
+                }
+            }
+        }
+        actualizandoFiltros = true;
+        try {
+            cmbFiltroTransportadora.getItems().setAll(items);
+            if (previa != null && items.contains(previa)) {
+                cmbFiltroTransportadora.setValue(previa);
+            } else {
+                cmbFiltroTransportadora.setValue(TODAS);
+            }
+        } finally {
+            actualizandoFiltros = false;
+        }
+        tblOperaciones.refresh();
+        aplicarFiltrosEnMemoria();
+    }
+
     public void refrescarTabla() {
         tblOperaciones.refresh();
     }
@@ -129,11 +167,18 @@ public class DashboardController {
         Integer idSeleccionado = seleccionada != null ? seleccionada.getId() : null;
 
         String texto = normalizarTexto(txtBuscarGuia.getText());
+        String transportadora = cmbFiltroTransportadora.getValue();
         String tipo = cmbFiltroTipo.getValue();
         String estado = cmbFiltroEstado.getValue();
 
         List<Operacion> filtradas = new ArrayList<>();
         for (Operacion op : operacionesBase) {
+            if (transportadora != null && !TODAS.equals(transportadora)) {
+                String nomTrans = principal.obtenerNombreTransportadora(op.getIdTransportadora());
+                if (!transportadora.equals(nomTrans)) {
+                    continue;
+                }
+            }
             if (tipo != null && !"TODOS".equals(tipo) && !tipo.equals(op.getTipo())) {
                 continue;
             }
@@ -229,6 +274,8 @@ public class DashboardController {
     private void limpiarFiltros() {
         actualizandoFiltros = true;
         try {
+            txtBuscarGuia.clear();
+            cmbFiltroTransportadora.setValue(TODAS);
             cmbFiltroTipo.setValue("TODOS");
             cmbFiltroEstado.setValue("TODOS");
         } finally {

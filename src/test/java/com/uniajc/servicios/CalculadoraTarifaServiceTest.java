@@ -17,6 +17,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CalculadoraTarifaServiceTest {
 
+    private static final BigDecimal DIM_PEQUENA = new BigDecimal("10");
+
     private CalculadoraTarifaService service;
     private List<Tarifa> tarifasEnvia;
     private List<Tarifa> tarifasCoordinadora;
@@ -56,8 +58,8 @@ class CalculadoraTarifaServiceTest {
 
         for (int kg = 1; kg <= 50; kg++) {
             BigDecimal peso = BigDecimal.valueOf(kg);
-            BigDecimal totalEnvia = service.calcular(peso, null, null, null, tarifasEnvia).getCostoTotal();
-            BigDecimal totalCoord = service.calcular(peso, null, null, null, tarifasCoordinadora).getCostoTotal();
+            BigDecimal totalEnvia = service.calcular(peso, DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia).getCostoTotal();
+            BigDecimal totalCoord = service.calcular(peso, DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, tarifasCoordinadora).getCostoTotal();
 
             assertTrue(totalEnvia.compareTo(anteriorEnvia) > 0);
             assertTrue(totalCoord.compareTo(anteriorCoord) > 0);
@@ -69,10 +71,10 @@ class CalculadoraTarifaServiceTest {
 
     @Test
     void pesosConsecutivosComo10Y11ODistintasTransportadorasDanValoresUnicos() {
-        ResultadoCalculoTarifa res10 = service.calcular(new BigDecimal("10"), null, null, null, tarifasEnvia);
-        ResultadoCalculoTarifa res11 = service.calcular(new BigDecimal("11"), null, null, null, tarifasEnvia);
-        ResultadoCalculoTarifa res50 = service.calcular(new BigDecimal("50"), null, null, null, tarifasEnvia);
-        ResultadoCalculoTarifa res11Coord = service.calcular(new BigDecimal("11"), null, null, null, tarifasCoordinadora);
+        ResultadoCalculoTarifa res10 = service.calcular(new BigDecimal("10"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia);
+        ResultadoCalculoTarifa res11 = service.calcular(new BigDecimal("11"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia);
+        ResultadoCalculoTarifa res50 = service.calcular(new BigDecimal("50"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia);
+        ResultadoCalculoTarifa res11Coord = service.calcular(new BigDecimal("11"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, tarifasCoordinadora);
 
         assertEquals(new BigDecimal("32100"), res10.getCostoTotal());
         assertEquals(new BigDecimal("34500"), res11.getCostoTotal());
@@ -98,14 +100,14 @@ class CalculadoraTarifaServiceTest {
     }
 
     @Test
-    void dimensionesVaciasDebenUsarSoloPesoRealEIncluirSeguroEnTotal() {
+    void pesoRealMayorQueVolumetricoDebeGanarEIncluirSeguroEnTotal() {
         ResultadoCalculoTarifa res = service.calcular(
                 new BigDecimal("1.2"),
-                null, null, null,
+                DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA,
                 tarifasEnvia
         );
 
-        assertEquals(BigDecimal.ZERO, res.getPesoVolumetricoKg());
+        assertEquals(new BigDecimal("0.2"), res.getPesoVolumetricoKg());
         assertEquals(new BigDecimal("1.5"), res.getPesoFacturableKg());
         assertEquals(new BigDecimal("10400"), res.getValorFlete());
         assertEquals(new BigDecimal("2500"), res.getValorSeguro());
@@ -117,13 +119,27 @@ class CalculadoraTarifaServiceTest {
     }
 
     @Test
+    void dimensionesNulasCeroOExcesivasDebenRechazarseComoObligatorias() {
+        assertThrows(IllegalArgumentException.class, () ->
+                service.calcular(new BigDecimal("1.2"), null, null, null, tarifasEnvia));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.calcular(new BigDecimal("1.2"), new BigDecimal("20"), null, new BigDecimal("10"), tarifasEnvia));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.calcular(new BigDecimal("1.2"), BigDecimal.ZERO, DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.calcular(new BigDecimal("1.2"), new BigDecimal("-5"), DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.calcular(new BigDecimal("1.2"), new BigDecimal("301"), DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia));
+    }
+
+    @Test
     void sinTarifaOPesoSuperiorA50DebeLanzarErrorControlado() {
         assertThrows(IllegalArgumentException.class, () ->
-                service.calcular(new BigDecimal("51"), null, null, null, tarifasEnvia)
+                service.calcular(new BigDecimal("51"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, tarifasEnvia)
         );
 
         IllegalArgumentException exListaVacia = assertThrows(IllegalArgumentException.class, () ->
-                service.calcular(new BigDecimal("1.5"), null, null, null, Collections.emptyList())
+                service.calcular(new BigDecimal("1.5"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, Collections.emptyList())
         );
         assertEquals("Esta transportadora no tiene tarifa para ese peso", exListaVacia.getMessage());
     }
@@ -143,22 +159,18 @@ class CalculadoraTarifaServiceTest {
                 new Tarifa(2, 2, new BigDecimal("2"), new BigDecimal("3"), new BigDecimal("12800"))
         );
 
-        // Borde superior incluido (0, 1] -> aplica tarifa 1 con HALF_UP (8001 + 2500 = 10501)
-        ResultadoCalculoTarifa borde1 = service.calcular(new BigDecimal("1"), null, null, null, conHueco);
+        ResultadoCalculoTarifa borde1 = service.calcular(new BigDecimal("1"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, conHueco);
         assertEquals(new BigDecimal("8001"), borde1.getValorFlete());
         assertEquals(new BigDecimal("10501"), borde1.getCostoTotal());
 
-        // Hueco entre (1, 2] -> lanza error controlado
         IllegalArgumentException exHueco = assertThrows(IllegalArgumentException.class,
-                () -> service.calcular(new BigDecimal("1.5"), null, null, null, conHueco));
+                () -> service.calcular(new BigDecimal("1.5"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, conHueco));
         assertEquals(CalculadoraTarifaService.MSG_SIN_TARIFA, exHueco.getMessage());
 
-        // Borde inferior excluido (2, 3]: peso facturable 2.0 no entra en (2, 3]
         assertThrows(IllegalArgumentException.class,
-                () -> service.calcular(new BigDecimal("2"), null, null, null, conHueco));
+                () -> service.calcular(new BigDecimal("2"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, conHueco));
 
-        // Peso 2.1 -> facturable 2.5 entra en (2, 3]
-        ResultadoCalculoTarifa enSegundo = service.calcular(new BigDecimal("2.1"), null, null, null, conHueco);
+        ResultadoCalculoTarifa enSegundo = service.calcular(new BigDecimal("2.1"), DIM_PEQUENA, DIM_PEQUENA, DIM_PEQUENA, conHueco);
         assertEquals(new BigDecimal("15300"), enSegundo.getCostoTotal());
     }
 }

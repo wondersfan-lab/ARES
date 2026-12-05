@@ -15,8 +15,10 @@ public class CalculadoraTarifaService {
     public static final BigDecimal FACTOR_VOLUMETRICO_DEFAULT = new BigDecimal("5000");
     public static final BigDecimal BLOQUE_PESO_KG = new BigDecimal("0.5");
     public static final BigDecimal SEGURO_MANEJO = new BigDecimal("2500");
+    public static final BigDecimal DIMENSION_MAXIMA_CM = new BigDecimal("300");
 
     public static final String MSG_SIN_TARIFA = "Esta transportadora no tiene tarifa para ese peso";
+    public static final String MSG_DIMENSIONES_OBLIGATORIAS = "Las dimensiones (largo, ancho y alto en cm) son obligatorias.";
 
     private final BigDecimal factorVolumetrico;
     private final BigDecimal bloquePesoKg;
@@ -67,16 +69,18 @@ public class CalculadoraTarifaService {
     }
 
     public BigDecimal calcularPesoVolumetrico(BigDecimal largoCm, BigDecimal anchoCm, BigDecimal altoCm) {
-        if (largoCm == null && anchoCm == null && altoCm == null) {
-            return BigDecimal.ZERO;
-        }
         if (largoCm == null || anchoCm == null || altoCm == null) {
-            throw new IllegalArgumentException("Completa largo, ancho y alto en cm o déjalos vacíos");
+            throw new IllegalArgumentException(MSG_DIMENSIONES_OBLIGATORIAS);
         }
         if (largoCm.compareTo(BigDecimal.ZERO) <= 0
                 || anchoCm.compareTo(BigDecimal.ZERO) <= 0
                 || altoCm.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("Las dimensiones deben ser mayores que 0 cm");
+            throw new IllegalArgumentException("Las dimensiones deben ser mayores que 0 cm.");
+        }
+        if (largoCm.compareTo(DIMENSION_MAXIMA_CM) > 0
+                || anchoCm.compareTo(DIMENSION_MAXIMA_CM) > 0
+                || altoCm.compareTo(DIMENSION_MAXIMA_CM) > 0) {
+            throw new IllegalArgumentException("Cada dimensión no puede superar los 300 cm.");
         }
         BigDecimal volumen = largoCm.multiply(anchoCm).multiply(altoCm);
         return limpiarEscala(volumen.divide(factorVolumetrico, 4, RoundingMode.HALF_UP));

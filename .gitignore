@@ -27,6 +27,7 @@ config.properties
 
 # Compilación de Maven y archivos temporales
 target/
+dist/
 *.class
 
 # Entornos y editores
