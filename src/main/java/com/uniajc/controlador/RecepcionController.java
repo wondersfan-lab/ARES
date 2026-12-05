@@ -27,6 +27,8 @@ import java.util.Optional;
 
 public class RecepcionController {
 
+    private static final String TODOS = "TODOS";
+
     @FXML private ComboBox<String> cmbRecepcionTransportadora;
     @FXML private Label lblPrefijoRecepcion;
     @FXML private TextField txtRecepcionGuia;
@@ -44,12 +46,14 @@ public class RecepcionController {
     @FXML private Button btnEntregarRecepcion;
     @FXML private Button btnCancelarRecepcion;
 
+    @FXML private ComboBox<String> cmbFiltroEstadoRecepcion;
     @FXML private TextField txtBuscarRecepcion;
 
     @FXML private TableView<Operacion> tblRecepciones;
     @FXML private TableColumn<Operacion, String> colRecFecha;
     @FXML private TableColumn<Operacion, String> colRecGuia;
     @FXML private TableColumn<Operacion, String> colRecTransportadora;
+    @FXML private TableColumn<Operacion, String> colRecRemitente;
     @FXML private TableColumn<Operacion, String> colRecDestinatario;
     @FXML private TableColumn<Operacion, String> colRecDocumento;
     @FXML private TableColumn<Operacion, String> colRecTelefono;
@@ -62,17 +66,22 @@ public class RecepcionController {
     private PrincipalController principal;
     private Operacion recepcionEditando = null;
     private String numeroGuiaOriginalEdicion = null;
+    private boolean actualizandoFiltros = false;
 
     public void configurar(PrincipalController principal) {
         this.principal = principal;
 
         UIHelper.configurarTabla(tblRecepciones);
 
+        cmbFiltroEstadoRecepcion.getItems().setAll(TODOS, Operacion.REGISTRADO, Operacion.ENTREGADO, Operacion.CANCELADO);
+        cmbFiltroEstadoRecepcion.setValue(TODOS);
+
         colRecFecha.setCellValueFactory(d -> new SimpleStringProperty(
                 d.getValue().getFecha() != null ? d.getValue().getFecha().format(UIHelper.FORMATO_FECHA) : ""));
         colRecGuia.setCellValueFactory(new PropertyValueFactory<>("guia"));
         colRecTransportadora.setCellValueFactory(d -> new SimpleStringProperty(
                 principal.obtenerNombreTransportadora(d.getValue().getIdTransportadora())));
+        colRecRemitente.setCellValueFactory(new PropertyValueFactory<>("remitente"));
         colRecDestinatario.setCellValueFactory(new PropertyValueFactory<>("destinatario"));
         colRecDocumento.setCellValueFactory(d -> new SimpleStringProperty(
                 d.getValue().getDocumentoDestinatario() != null && !d.getValue().getDocumentoDestinatario().isBlank()
@@ -94,7 +103,16 @@ public class RecepcionController {
 
         cmbRecepcionTransportadora.valueProperty().addListener((obs, o, n) ->
                 actualizarEtiquetaPrefijo(principal.buscarTransportadoraPorNombre(n)));
-        txtBuscarRecepcion.textProperty().addListener((obs, o, n) -> aplicarFiltroRecepcionesEnMemoria());
+        txtBuscarRecepcion.textProperty().addListener((obs, o, n) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltroRecepcionesEnMemoria();
+            }
+        });
+        cmbFiltroEstadoRecepcion.valueProperty().addListener((obs, o, n) -> {
+            if (!actualizandoFiltros) {
+                aplicarFiltroRecepcionesEnMemoria();
+            }
+        });
     }
 
     public void actualizarTransportadoras(List<Transportadora> transportadoras) {
@@ -111,11 +129,6 @@ public class RecepcionController {
             cmbRecepcionTransportadora.setValue(cmbRecepcionTransportadora.getItems().get(0));
         }
         actualizarEtiquetaPrefijo(principal.buscarTransportadoraPorNombre(cmbRecepcionTransportadora.getValue()));
-        if (recepcionEditando == null
-                && (txtRecepcionRemitente.getText() == null || txtRecepcionRemitente.getText().isBlank())
-                && cmbRecepcionTransportadora.getValue() != null) {
-            txtRecepcionRemitente.setText(cmbRecepcionTransportadora.getValue());
-        }
         tblRecepciones.refresh();
     }
 
@@ -133,8 +146,12 @@ public class RecepcionController {
     }
 
     private void actualizarEtiquetaPrefijo(Transportadora t) {
+        String prefijo = t != null ? t.obtenerPrefijoEfectivo() : "";
         if (lblPrefijoRecepcion != null) {
-            lblPrefijoRecepcion.setText(t != null ? t.obtenerPrefijoEfectivo() + "-" : "-");
+            lblPrefijoRecepcion.setText(!prefijo.isEmpty() ? prefijo + "-" : "-");
+        }
+        if (txtRecepcionGuia != null && !prefijo.isEmpty()) {
+            txtRecepcionGuia.setPromptText(GuiaService.promptNumeroPorPrefijo(prefijo));
         }
     }
 
@@ -185,47 +202,38 @@ public class RecepcionController {
             return;
         }
         if (!esGuiaUnicaRecepcion(t.getId(), guia)) {
-            mostrarError("Esa guía ya está registrada para esta transportadora");
+            mostrarError("Esa guía ya está registrada para esta transportadora.");
             return;
         }
 
-        String remitente = txtRecepcionRemitente.getText() != null ? txtRecepcionRemitente.getText().trim() : "";
-        if (remitente.isEmpty()) {
-            remitente = t.getNombre();
-        }
-        String destinatario = txtRecepcionDestinatario.getText() != null ? txtRecepcionDestinatario.getText().trim() : "";
+        String remitente;
+        String destinatario;
         String docEntrada = txtRecepcionDocumentoDest.getText() != null ? txtRecepcionDocumentoDest.getText().trim() : "";
         String obs = txtRecepcionObservaciones.getText() != null ? txtRecepcionObservaciones.getText().trim() : "";
+        Integer idEditando = recepcionEditando != null ? recepcionEditando.getId() : null;
 
-        if (destinatario.isEmpty()) {
-            mostrarError("El destinatario es obligatorio.");
-            return;
-        }
-        if (remitente.length() > PaqueteService.MAX_NOMBRE_PERSONA
-                || destinatario.length() > PaqueteService.MAX_NOMBRE_PERSONA) {
-            mostrarError("Remitente y destinatario no pueden superar los 100 caracteres.");
+        try {
+            remitente = PaqueteService.validarRemitenteObligatorio(txtRecepcionRemitente.getText());
+            destinatario = PaqueteService.validarNombrePersonaObligatorio(txtRecepcionDestinatario.getText(), "destinatario");
+            PaqueteService.validarRemitenteYDestinatarioDistintos(remitente, destinatario);
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
             return;
         }
 
         String documentoDestinatario;
-        boolean esRecepcionAntiguaSinCedula = recepcionEditando != null
-                && (recepcionEditando.getDocumentoDestinatario() == null
-                || recepcionEditando.getDocumentoDestinatario().isBlank())
-                && docEntrada.isEmpty();
-        if (esRecepcionAntiguaSinCedula) {
-            documentoDestinatario = null;
-        } else {
-            try {
-                documentoDestinatario = PaqueteService.validarCedulaObligatoria(docEntrada);
-            } catch (IllegalArgumentException ex) {
-                mostrarError(ex.getMessage());
-                return;
-            }
+        try {
+            documentoDestinatario = PaqueteService.validarCedulaObligatoria(docEntrada);
+            PaqueteService.validarCedulaUnicaPorPersona(documentoDestinatario, destinatario, idEditando, principal.getOperacionesCache());
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
+            return;
         }
 
         String telefono;
         try {
             telefono = PaqueteService.validarTelefonoObligatorio(txtRecepcionTelefonoDest.getText());
+            PaqueteService.validarTelefonoUnicoPorPersona(telefono, destinatario, idEditando, principal.getOperacionesCache());
         } catch (IllegalArgumentException ex) {
             mostrarError(ex.getMessage());
             return;
@@ -234,19 +242,20 @@ public class RecepcionController {
         Paquete paqueteRecepcion = null;
         if (recepcionEditando == null) {
             String nombreProducto;
+            String descPaq;
             try {
                 nombreProducto = PaqueteService.normalizarNombreProducto(
                         txtRecepcionPaqueteNombre.getText(), Operacion.RECEPCION);
+                descPaq = PaqueteService.validarDescripcionPaquete(
+                        txtRecepcionPaqueteDescripcion.getText(), Operacion.RECEPCION);
             } catch (IllegalArgumentException ex) {
                 mostrarError(ex.getMessage());
                 return;
             }
-            String descPaq = txtRecepcionPaqueteDescripcion.getText() != null
-                    ? txtRecepcionPaqueteDescripcion.getText().trim() : "";
             paqueteRecepcion = new Paquete();
             paqueteRecepcion.setNombreProducto(nombreProducto);
             paqueteRecepcion.setCantidad(1);
-            paqueteRecepcion.setDescripcion(descPaq.isEmpty() ? null : descPaq);
+            paqueteRecepcion.setDescripcion(descPaq);
         }
 
         int idUsuario = UIHelper.obtenerIdUsuarioActual();
@@ -321,7 +330,7 @@ public class RecepcionController {
         recepcionEditando = null;
         numeroGuiaOriginalEdicion = null;
         txtRecepcionGuia.clear();
-        txtRecepcionRemitente.setText(cmbRecepcionTransportadora.getValue() != null ? cmbRecepcionTransportadora.getValue() : "");
+        txtRecepcionRemitente.clear();
         txtRecepcionDestinatario.clear();
         txtRecepcionDocumentoDest.clear();
         txtRecepcionTelefonoDest.clear();
@@ -399,8 +408,13 @@ public class RecepcionController {
         Integer idSeleccionado = seleccionada != null ? seleccionada.getId() : null;
 
         String texto = normalizarTexto(txtBuscarRecepcion.getText());
+        String filtroEstado = cmbFiltroEstadoRecepcion.getValue();
+
         List<Operacion> filtradas = new ArrayList<>();
         for (Operacion op : recepcionesBase) {
+            if (filtroEstado != null && !TODOS.equals(filtroEstado) && !filtroEstado.equals(op.getEstado())) {
+                continue;
+            }
             if (texto.isEmpty() || coincideBusqueda(op, texto)) {
                 filtradas.add(op);
             }
@@ -437,7 +451,14 @@ public class RecepcionController {
 
     @FXML
     private void limpiarFiltroRecepciones() {
-        txtBuscarRecepcion.clear();
+        actualizandoFiltros = true;
+        try {
+            cmbFiltroEstadoRecepcion.setValue(TODOS);
+            txtBuscarRecepcion.clear();
+        } finally {
+            actualizandoFiltros = false;
+        }
+        aplicarFiltroRecepcionesEnMemoria();
     }
 
     private void mostrarError(String msg) {

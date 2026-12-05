@@ -2,6 +2,7 @@ package com.uniajc.controlador;
 
 import com.uniajc.dao.UsuarioDAO;
 import com.uniajc.modelo.Usuario;
+import com.uniajc.servicios.PaqueteService;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
@@ -71,33 +72,22 @@ public class UsuariosController {
             return;
         }
 
-        String nombre = txtUsuNombre.getText() != null ? txtUsuNombre.getText().trim() : "";
-        String login = txtUsuLogin.getText() != null ? txtUsuLogin.getText().trim() : "";
+        String nombre;
+        String login;
+        String telValidado;
+        String emailValidado;
+        try {
+            nombre = PaqueteService.validarNombrePersonaObligatorio(txtUsuNombre.getText(), "nombre completo");
+            login = PaqueteService.validarLoginUsuario(txtUsuLogin.getText());
+            telValidado = PaqueteService.validarTelefonoOpcional(txtUsuTelefono.getText());
+            emailValidado = PaqueteService.validarEmailOpcional(txtUsuEmail.getText());
+        } catch (IllegalArgumentException ex) {
+            mostrarError(ex.getMessage());
+            return;
+        }
         String pass = txtUsuContrasena.getText() != null ? txtUsuContrasena.getText() : "";
-        String tel = txtUsuTelefono.getText() != null ? txtUsuTelefono.getText().trim() : "";
-        String email = txtUsuEmail.getText() != null ? txtUsuEmail.getText().trim() : "";
         String rol = cmbUsuRol.getValue();
 
-        if (nombre.isEmpty() || login.isEmpty()) {
-            mostrarError("Nombre y usuario (login) son obligatorios.");
-            return;
-        }
-        if (nombre.length() > 100) {
-            mostrarError("El nombre no puede superar los 100 caracteres.");
-            return;
-        }
-        if (login.length() > 50) {
-            mostrarError("El usuario (login) no puede superar los 50 caracteres.");
-            return;
-        }
-        if (!tel.isEmpty() && tel.length() > 20) {
-            mostrarError("El teléfono no puede superar los 20 caracteres.");
-            return;
-        }
-        if (!email.isEmpty() && email.length() > 100) {
-            mostrarError("El correo electrónico no puede superar los 100 caracteres.");
-            return;
-        }
         if (usuarioEditando == null && pass.length() < 6) {
             mostrarError("La contraseña es obligatoria y debe tener al menos 6 caracteres.");
             return;
@@ -106,34 +96,52 @@ public class UsuariosController {
             mostrarError("La nueva contraseña debe tener al menos 6 caracteres.");
             return;
         }
-        if (!email.isEmpty() && !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
-            mostrarError("Ingrese un correo electrónico válido.");
-            return;
-        }
         if (rol == null || rol.isBlank()) {
             mostrarError("Seleccione el rol del usuario.");
             return;
         }
 
+        for (Usuario otro : listaUsuarios) {
+            if (usuarioEditando != null && otro.getId() == usuarioEditando.getId()) {
+                continue;
+            }
+            if (otro.getLogin() != null && login.equalsIgnoreCase(otro.getLogin())) {
+                mostrarError("El usuario (login) '" + login + "' ya está registrado.");
+                return;
+            }
+            if (emailValidado != null && otro.getEmail() != null && emailValidado.equalsIgnoreCase(otro.getEmail())) {
+                mostrarError("El correo electrónico '" + emailValidado + "' ya pertenece a otro usuario.");
+                return;
+            }
+            if (telValidado != null && otro.getTelefono() != null && telValidado.equals(otro.getTelefono().trim())) {
+                mostrarError("El teléfono '" + telValidado + "' ya pertenece a otro usuario.");
+                return;
+            }
+        }
+
         Usuario editando = usuarioEditando;
+        String nombreFinal = nombre;
+        String loginFinal = login;
+        String telFinal = telValidado;
+        String emailFinal = emailValidado;
         btnGuardarUsuario.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             if (editando == null) {
                 Usuario u = new Usuario();
-                u.setNombre(nombre);
-                u.setLogin(login);
+                u.setNombre(nombreFinal);
+                u.setLogin(loginFinal);
                 u.setContrasenaHash(pass);
-                u.setTelefono(tel.isEmpty() ? null : tel);
-                u.setEmail(email.isEmpty() ? null : email);
+                u.setTelefono(telFinal);
+                u.setEmail(emailFinal);
                 u.setRol(rol);
                 u.setActivo(true);
                 usuarioDAO.insertar(u);
             } else {
-                editando.setNombre(nombre);
-                editando.setLogin(login);
+                editando.setNombre(nombreFinal);
+                editando.setLogin(loginFinal);
                 editando.setContrasenaHash(pass.isEmpty() ? null : pass);
-                editando.setTelefono(tel.isEmpty() ? null : tel);
-                editando.setEmail(email.isEmpty() ? null : email);
+                editando.setTelefono(telFinal);
+                editando.setEmail(emailFinal);
                 editando.setRol(rol);
                 usuarioDAO.actualizar(editando);
             }

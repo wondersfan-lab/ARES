@@ -7,6 +7,7 @@ import com.uniajc.modelo.Operacion;
 import com.uniajc.modelo.Tarifa;
 import com.uniajc.modelo.Transportadora;
 import com.uniajc.servicios.GuiaService;
+import com.uniajc.servicios.PaqueteService;
 import com.uniajc.servicios.ParserPeso;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
@@ -187,8 +188,6 @@ public class TransportadorasTarifasController {
             return;
         }
         String nombre = txtTransNombre.getText() != null ? txtTransNombre.getText().trim() : "";
-        String nit = txtTransNit.getText() != null ? txtTransNit.getText().trim() : "";
-        String tel = txtTransTelefono.getText() != null ? txtTransTelefono.getText().trim() : "";
         String dir = txtTransDireccion.getText() != null ? txtTransDireccion.getText().trim() : "";
         String servicio = cmbTransServicio.getValue();
 
@@ -200,12 +199,18 @@ public class TransportadorasTarifasController {
             mostrarErrorTrans("El nombre no puede superar los 100 caracteres.");
             return;
         }
-        if (nit.length() > 30) {
-            mostrarErrorTrans("El NIT no puede superar los 30 caracteres.");
+        String nit;
+        try {
+            nit = PaqueteService.validarNitColombianoOpcional(txtTransNit.getText());
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorTrans(ex.getMessage());
             return;
         }
-        if (tel.length() > 20) {
-            mostrarErrorTrans("El teléfono no puede superar los 20 caracteres.");
+        String tel;
+        try {
+            tel = PaqueteService.validarTelefonoOpcional(txtTransTelefono.getText());
+        } catch (IllegalArgumentException ex) {
+            mostrarErrorTrans(ex.getMessage());
             return;
         }
         if (dir.length() > 150) {
@@ -223,8 +228,16 @@ public class TransportadorasTarifasController {
             if (transportadoraSeleccionada != null && otra.getId() == transportadoraSeleccionada.getId()) {
                 continue;
             }
+            if (nombre.equalsIgnoreCase(otra.getNombre())) {
+                mostrarErrorTrans("Ya existe una transportadora registrada con el nombre " + otra.getNombre() + ".");
+                return;
+            }
             if (prefijo.equalsIgnoreCase(otra.obtenerPrefijoEfectivo())) {
                 mostrarErrorTrans("El prefijo " + prefijo + " ya está asignado a " + otra.getNombre() + ".");
+                return;
+            }
+            if (nit != null && otra.getNit() != null && nit.equalsIgnoreCase(otra.getNit().trim())) {
+                mostrarErrorTrans("El NIT " + nit + " ya está asignado a " + otra.getNombre() + ".");
                 return;
             }
         }
@@ -252,13 +265,15 @@ public class TransportadorasTarifasController {
             }
         }
 
+        String nitFinal = nit;
+        String telFinal = tel;
         btnGuardarTrans.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             if (editando == null) {
                 Transportadora t = new Transportadora();
                 t.setNombre(nombre);
-                t.setNit(nit.isEmpty() ? null : nit);
-                t.setTelefonoContacto(tel.isEmpty() ? null : tel);
+                t.setNit(nitFinal);
+                t.setTelefonoContacto(telFinal);
                 t.setDireccion(dir.isEmpty() ? null : dir);
                 t.setTipoServicio(servicio);
                 t.setPrefijoGuia(prefijo);
@@ -269,8 +284,8 @@ public class TransportadorasTarifasController {
                     validarCambioServicioEnBD(editando, servicio);
                 }
                 editando.setNombre(nombre);
-                editando.setNit(nit.isEmpty() ? null : nit);
-                editando.setTelefonoContacto(tel.isEmpty() ? null : tel);
+                editando.setNit(nitFinal);
+                editando.setTelefonoContacto(telFinal);
                 editando.setDireccion(dir.isEmpty() ? null : dir);
                 editando.setTipoServicio(servicio);
                 editando.setPrefijoGuia(prefijo);

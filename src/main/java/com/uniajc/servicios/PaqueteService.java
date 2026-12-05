@@ -16,13 +16,14 @@ public final class PaqueteService {
     public static final String MSG_UNA_GUIA_UN_PAQUETE =
             "Cada guía tiene un solo paquete. Si hay más paquetes, registra otra guía.";
 
+    public static final int MIN_NOMBRE = 3;
     public static final int MAX_NOMBRE_PRODUCTO = 100;
     public static final int MAX_NOMBRE_PERSONA = 100;
-    public static final int MIN_CEDULA = 5;
-    public static final int MAX_CEDULA = 20;
-    public static final int MIN_DIGITOS_TELEFONO = 7;
-    public static final int MAX_DIGITOS_TELEFONO = 15;
-    public static final int MAX_TELEFONO_GUARDADO = 20;
+    public static final int MAX_DESCRIPCION = 300;
+    public static final int MIN_CEDULA = 6;
+    public static final int MAX_CEDULA = 10;
+    public static final int LONGITUD_TELEFONO_COLOMBIA = 10;
+    public static final int MAX_CANTIDAD = 999;
 
     private PaqueteService() {}
 
@@ -30,11 +31,44 @@ public final class PaqueteService {
         if (cedula == null) {
             return "";
         }
-        return cedula.trim()
-                .replace(".", "")
-                .replace("-", "")
-                .replaceAll("\\s+", "")
-                .toUpperCase(Locale.ROOT);
+        return cedula.trim().replaceAll("\\s+", "");
+    }
+
+    public static String validarNombrePersonaObligatorio(String nombre, String etiqueta) {
+        String limpio = nombre != null ? nombre.trim().replaceAll("\\s+", " ") : "";
+        if (limpio.isEmpty()) {
+            throw new IllegalArgumentException("El campo " + etiqueta + " es obligatorio.");
+        }
+        if (limpio.length() < MIN_NOMBRE) {
+            throw new IllegalArgumentException("El campo " + etiqueta + " debe tener al menos " + MIN_NOMBRE + " letras.");
+        }
+        if (limpio.length() > MAX_NOMBRE_PERSONA) {
+            throw new IllegalArgumentException("El campo " + etiqueta + " no puede superar los " + MAX_NOMBRE_PERSONA + " caracteres.");
+        }
+        if (!limpio.matches("^[\\p{L}]+(\\s+[\\p{L}]+)*$")) {
+            throw new IllegalArgumentException("El campo " + etiqueta + " solo puede contener letras y espacios (sin números ni símbolos).");
+        }
+        return limpio;
+    }
+
+    public static String validarRemitenteObligatorio(String remitente) {
+        String limpio = remitente != null ? remitente.trim().replaceAll("\\s+", " ") : "";
+        if (limpio.isEmpty()) {
+            throw new IllegalArgumentException("El remitente es obligatorio.");
+        }
+        if (limpio.length() < 2) {
+            throw new IllegalArgumentException("El remitente debe tener al menos 2 caracteres.");
+        }
+        if (limpio.length() > MAX_NOMBRE_PERSONA) {
+            throw new IllegalArgumentException("El remitente no puede superar los " + MAX_NOMBRE_PERSONA + " caracteres.");
+        }
+        if (limpio.matches("^[0-9]+$")) {
+            throw new IllegalArgumentException("El remitente no puede contener solo números.");
+        }
+        if (!limpio.matches("^[\\p{L}0-9\\s.&\\-]+$")) {
+            throw new IllegalArgumentException("El remitente contiene caracteres inválidos.");
+        }
+        return limpio;
     }
 
     public static String validarCedulaObligatoria(String cedula) {
@@ -42,21 +76,81 @@ public final class PaqueteService {
         if (norm.isEmpty()) {
             throw new IllegalArgumentException("La cédula es obligatoria.");
         }
-        if (!norm.matches("^[A-Z0-9]+$")) {
-            throw new IllegalArgumentException("La cédula solo debe contener letras y números.");
+        if (!norm.matches("^[0-9]+$")) {
+            throw new IllegalArgumentException("La cédula solo puede contener números (sin letras, puntos ni símbolos).");
+        }
+        if (norm.startsWith("0")) {
+            throw new IllegalArgumentException("La cédula no puede empezar por cero (0).");
         }
         if (norm.length() < MIN_CEDULA || norm.length() > MAX_CEDULA) {
-            throw new IllegalArgumentException("La cédula debe tener entre " + MIN_CEDULA + " y " + MAX_CEDULA + " caracteres.");
+            throw new IllegalArgumentException(
+                    "La cédula debe tener entre " + MIN_CEDULA + " y " + MAX_CEDULA
+                            + " dígitos (ingresaste " + norm.length() + ").");
         }
         return norm;
+    }
+
+    public static void validarCedulaUnicaPorPersona(String cedula,
+                                                    String nombreDestinatario,
+                                                    Integer idOperacionEditando,
+                                                    List<Operacion> operacionesExistentes) {
+        if (operacionesExistentes == null || cedula == null || cedula.isBlank()) {
+            return;
+        }
+        String cedNorm = normalizarCedula(cedula);
+        String nomNorm = normalizarTexto(nombreDestinatario);
+        for (Operacion op : operacionesExistentes) {
+            if (op == null) {
+                continue;
+            }
+            if (idOperacionEditando != null && op.getId() == idOperacionEditando) {
+                continue;
+            }
+            String cedOp = normalizarCedula(op.getDocumentoDestinatario());
+            if (!cedOp.isEmpty() && cedOp.equals(cedNorm)) {
+                String nomOp = normalizarTexto(op.getDestinatario());
+                if (!nomNorm.equals(nomOp)) {
+                    throw new IllegalArgumentException(
+                            "La cédula " + cedNorm + " ya está registrada a nombre de " + op.getDestinatario() + ".");
+                }
+            }
+        }
+    }
+
+    public static void validarTelefonoUnicoPorPersona(String telefono,
+                                                      String nombreDestinatario,
+                                                      Integer idOperacionEditando,
+                                                      List<Operacion> operacionesExistentes) {
+        if (operacionesExistentes == null || telefono == null || telefono.isBlank()) {
+            return;
+        }
+        String telNorm = telefono.trim().replaceAll("\\s+", "");
+        String nomNorm = normalizarTexto(nombreDestinatario);
+        for (Operacion op : operacionesExistentes) {
+            if (op == null) {
+                continue;
+            }
+            if (idOperacionEditando != null && op.getId() == idOperacionEditando) {
+                continue;
+            }
+            String telOp = op.getTelefonoDestinatario() != null
+                    ? op.getTelefonoDestinatario().trim().replaceAll("\\s+", "") : "";
+            if (!telOp.isEmpty() && telOp.equals(telNorm)) {
+                String nomOp = normalizarTexto(op.getDestinatario());
+                if (!nomNorm.equals(nomOp)) {
+                    throw new IllegalArgumentException(
+                            "El teléfono " + telNorm + " ya está registrado a nombre de " + op.getDestinatario() + ".");
+                }
+            }
+        }
     }
 
     public static String validarTelefonoObligatorio(String telefono) {
         String limpio = telefono != null ? telefono.trim() : "";
         if (limpio.isEmpty()) {
-            throw new IllegalArgumentException("El teléfono del destinatario es obligatorio.");
+            throw new IllegalArgumentException("El teléfono colombiano del destinatario es obligatorio.");
         }
-        return validarFormatoTelefono(limpio);
+        return validarTelefonoColombiano(limpio);
     }
 
     public static String validarTelefonoOpcional(String telefono) {
@@ -64,21 +158,73 @@ public final class PaqueteService {
         if (limpio.isEmpty()) {
             return null;
         }
-        return validarFormatoTelefono(limpio);
+        return validarTelefonoColombiano(limpio);
     }
 
-    private static String validarFormatoTelefono(String limpio) {
-        if (limpio.length() > MAX_TELEFONO_GUARDADO) {
-            throw new IllegalArgumentException("El teléfono no puede superar los " + MAX_TELEFONO_GUARDADO + " caracteres.");
+    public static String validarTelefonoColombiano(String telefono) {
+        String limpio = telefono != null ? telefono.trim().replaceAll("\\s+", "") : "";
+        if (limpio.isEmpty()) {
+            throw new IllegalArgumentException("El teléfono colombiano es obligatorio.");
         }
-        if (!limpio.matches("^[0-9+\\-\\s]+$")) {
-            throw new IllegalArgumentException("El teléfono solo puede contener dígitos, espacios, + o guiones.");
+        if (!limpio.matches("^[0-9]+$")) {
+            throw new IllegalArgumentException("El teléfono solo puede contener dígitos numéricos (sin letras ni símbolos).");
         }
-        String soloDigitos = limpio.replaceAll("[^0-9]", "");
-        if (soloDigitos.length() < MIN_DIGITOS_TELEFONO || soloDigitos.length() > MAX_DIGITOS_TELEFONO) {
-            throw new IllegalArgumentException("El teléfono debe tener entre " + MIN_DIGITOS_TELEFONO + " y " + MAX_DIGITOS_TELEFONO + " dígitos.");
+        if (limpio.length() != LONGITUD_TELEFONO_COLOMBIA) {
+            throw new IllegalArgumentException(
+                    "El teléfono colombiano debe tener exactamente " + LONGITUD_TELEFONO_COLOMBIA
+                            + " dígitos (ingresaste " + limpio.length() + ").");
+        }
+        if (!limpio.startsWith("3") && !limpio.startsWith("60")) {
+            throw new IllegalArgumentException("El teléfono colombiano debe ser un celular (inicia por 3) o fijo (inicia por 60).");
         }
         return limpio;
+    }
+
+    public static String validarNitColombianoOpcional(String nit) {
+        String limpio = nit != null ? nit.trim().replaceAll("\\s+", "") : "";
+        if (limpio.isEmpty()) {
+            return null;
+        }
+        if (!limpio.matches("^[0-9]{6,12}(-[0-9])?$")) {
+            throw new IllegalArgumentException("El NIT debe tener entre 6 y 12 dígitos y dígito de verificación opcional (ej. 900111222-1).");
+        }
+        return limpio;
+    }
+
+    public static String validarLoginUsuario(String login) {
+        String limpio = login != null ? login.trim() : "";
+        if (limpio.isEmpty()) {
+            throw new IllegalArgumentException("El usuario (login) es obligatorio.");
+        }
+        if (limpio.length() < 3 || limpio.length() > 50) {
+            throw new IllegalArgumentException("El usuario (login) debe tener entre 3 y 50 caracteres.");
+        }
+        if (!limpio.matches("^[a-zA-Z0-9._-]+$")) {
+            throw new IllegalArgumentException("El usuario (login) solo puede contener letras, números, punto, guion y guion bajo (sin espacios).");
+        }
+        return limpio;
+    }
+
+    public static String validarEmailOpcional(String email) {
+        String limpio = email != null ? email.trim() : "";
+        if (limpio.isEmpty()) {
+            return null;
+        }
+        if (limpio.length() > 100) {
+            throw new IllegalArgumentException("El correo electrónico no puede superar los 100 caracteres.");
+        }
+        if (!limpio.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new IllegalArgumentException("Ingrese un correo electrónico válido.");
+        }
+        return limpio;
+    }
+
+    public static void validarRemitenteYDestinatarioDistintos(String remitente, String destinatario) {
+        String remNorm = normalizarTexto(remitente);
+        String destNorm = normalizarTexto(destinatario);
+        if (!remNorm.isEmpty() && remNorm.equals(destNorm)) {
+            throw new IllegalArgumentException("El remitente y el destinatario no pueden ser la misma persona.");
+        }
     }
 
     public static boolean cedulasCoinciden(String cedulaRegistrada, String cedulaReceptor) {
@@ -104,16 +250,33 @@ public final class PaqueteService {
         return limpio;
     }
 
+    public static String validarDescripcionPaquete(String descripcion, String tipoOperacion) {
+        String limpio = descripcion != null ? descripcion.trim() : "";
+        if (limpio.isEmpty()) {
+            if (Operacion.ENVIO.equals(tipoOperacion)) {
+                throw new IllegalArgumentException("La descripción del paquete es obligatoria para envíos.");
+            }
+            return null;
+        }
+        if (limpio.length() > MAX_DESCRIPCION) {
+            throw new IllegalArgumentException("La descripción no puede superar los " + MAX_DESCRIPCION + " caracteres.");
+        }
+        return limpio;
+    }
+
     public static int validarCantidad(String textoCantidad) {
         String limpio = textoCantidad != null ? textoCantidad.trim() : "";
+        if (!limpio.matches("^[0-9]+$")) {
+            throw new IllegalArgumentException("La cantidad debe ser un número entero positivo (sin letras ni símbolos).");
+        }
         try {
             int cant = Integer.parseInt(limpio);
-            if (cant < 1) {
-                throw new NumberFormatException();
+            if (cant < 1 || cant > MAX_CANTIDAD) {
+                throw new IllegalArgumentException("La cantidad debe estar entre 1 y " + MAX_CANTIDAD + ".");
             }
             return cant;
         } catch (NumberFormatException ex) {
-            throw new IllegalArgumentException("La cantidad debe ser un número entero mayor o igual a 1.");
+            throw new IllegalArgumentException("La cantidad debe estar entre 1 y " + MAX_CANTIDAD + ".");
         }
     }
 
@@ -121,7 +284,6 @@ public final class PaqueteService {
                                                Integer idPaqueteActual,
                                                Integer idOperacionOriginal,
                                                List<Paquete> paquetesExistentes) {
-        // Si se edita un paquete sin cambiar de guía, se toleran datos antiguos con varios paquetes en esa guía.
         if (idPaqueteActual != null && idOperacionOriginal != null && idOperacionDestino == idOperacionOriginal) {
             return;
         }
@@ -184,10 +346,19 @@ public final class PaqueteService {
 
         if (Operacion.ENVIO.equals(tipoTab)) {
             String textoPersonas = normalizarTexto(op.getRemitente()) + " " + normalizarTexto(op.getDestinatario());
-            return todasLasPalabrasPresentes(textoPersonas, palabras);
+            if (todasLasPalabrasPresentes(textoPersonas, palabras)) {
+                return true;
+            }
+            String cedulaBusq = normalizarCedula(busqueda);
+            if (!cedulaBusq.isEmpty()) {
+                String cedDest = normalizarCedula(op.getDocumentoDestinatario());
+                if (!cedDest.isEmpty() && cedDest.contains(cedulaBusq)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
-        // RECEPCION: busca por nombre completo del destinatario (palabras en cualquier orden) o por cédula
         String textoDest = normalizarTexto(op.getDestinatario());
         if (todasLasPalabrasPresentes(textoDest, palabras)) {
             return true;

@@ -45,19 +45,6 @@ public class PrincipalController {
     @FXML private Label lblBadgeEnvios;
 
     @FXML private StackPane stackPantallas;
-    @FXML private VBox vistaDashboard;
-    @FXML private VBox vistaEnvios;
-    @FXML private VBox vistaPaquetes;
-    @FXML private VBox vistaRecepcion;
-    @FXML private VBox vistaTarifas;
-    @FXML private VBox vistaUsuarios;
-
-    @FXML private DashboardController vistaDashboardController;
-    @FXML private EnviosController vistaEnviosController;
-    @FXML private PaquetesController vistaPaquetesController;
-    @FXML private RecepcionController vistaRecepcionController;
-    @FXML private TransportadorasTarifasController vistaTarifasController;
-    @FXML private UsuariosController vistaUsuariosController;
 
     @FXML private Button btnNavPrincipal;
     @FXML private Button btnNavEnvios;
@@ -65,6 +52,20 @@ public class PrincipalController {
     @FXML private Button btnNavRecepcion;
     @FXML private Button btnNavTarifas;
     @FXML private Button btnNavUsuarios;
+
+    private VBox vistaDashboard;
+    private VBox vistaEnvios;
+    private VBox vistaPaquetes;
+    private VBox vistaRecepcion;
+    private VBox vistaTarifas;
+    private VBox vistaUsuarios;
+
+    private DashboardController vistaDashboardController;
+    private EnviosController vistaEnviosController;
+    private PaquetesController vistaPaquetesController;
+    private RecepcionController vistaRecepcionController;
+    private TransportadorasTarifasController vistaTarifasController;
+    private UsuariosController vistaUsuariosController;
 
     private final OperacionDAO operacionDAO = new OperacionDAO();
     private final PaqueteDAO paqueteDAO = new PaqueteDAO();
@@ -76,6 +77,10 @@ public class PrincipalController {
     private final Map<Integer, Operacion> mapaOperaciones = new ConcurrentHashMap<>();
     private volatile List<Transportadora> transportadorasCache = Collections.emptyList();
     private volatile List<Operacion> operacionesCache = Collections.emptyList();
+    private volatile List<Paquete> paquetesCache = Collections.emptyList();
+    private volatile List<Tarifa> tarifasCache = Collections.emptyList();
+    private volatile List<Usuario> usuariosCache = Collections.emptyList();
+    private volatile ResumenDashboard ultimoResumenDashboard = null;
 
     private double xOffset = 0;
     private double yOffset = 0;
@@ -84,20 +89,98 @@ public class PrincipalController {
     public void initialize() {
         configurarArrastreVentana();
         configurarPermisosRol();
-
-        vistaDashboardController.configurar(this);
-        vistaEnviosController.configurar(this);
-        vistaPaquetesController.configurar(this);
-        vistaRecepcionController.configurar(this);
-        vistaTarifasController.configurar(this);
-        vistaUsuariosController.configurar(this);
-
-        cambiarVista(vistaDashboard, btnNavPrincipal);
+        mostrarVistaPrincipal();
         cargarDatosDesdeDAO();
     }
 
     public static void cerrarExecutor() {
         UIHelper.cerrarExecutor();
+    }
+
+    private VBox obtenerVistaDashboard() {
+        if (vistaDashboard == null) {
+            FXMLLoader loader = cargarFxmlVista("/vistas/vista_dashboard.fxml");
+            vistaDashboard = loader.getRoot();
+            vistaDashboardController = loader.getController();
+            vistaDashboardController.configurar(this);
+            vistaDashboardController.actualizarTransportadoras(transportadorasCache);
+            vistaDashboardController.actualizarOperaciones(operacionesCache);
+            if (ultimoResumenDashboard != null) {
+                vistaDashboardController.actualizarResumenKPI(ultimoResumenDashboard);
+            }
+        }
+        return vistaDashboard;
+    }
+
+    private VBox obtenerVistaEnvios() {
+        if (vistaEnvios == null) {
+            FXMLLoader loader = cargarFxmlVista("/vistas/vista_envios.fxml");
+            vistaEnvios = loader.getRoot();
+            vistaEnviosController = loader.getController();
+            vistaEnviosController.configurar(this);
+            vistaEnviosController.actualizarTransportadoras(transportadorasCache);
+            vistaEnviosController.actualizarTarifas(tarifasCache);
+            vistaEnviosController.actualizarOperaciones(operacionesCache);
+        }
+        return vistaEnvios;
+    }
+
+    private VBox obtenerVistaPaquetes() {
+        if (vistaPaquetes == null) {
+            FXMLLoader loader = cargarFxmlVista("/vistas/vista_paquetes.fxml");
+            vistaPaquetes = loader.getRoot();
+            vistaPaquetesController = loader.getController();
+            vistaPaquetesController.configurar(this);
+            vistaPaquetesController.actualizarTransportadoras(transportadorasCache);
+            vistaPaquetesController.actualizarOperaciones(operacionesCache);
+            vistaPaquetesController.actualizarPaquetes(paquetesCache);
+        }
+        return vistaPaquetes;
+    }
+
+    private VBox obtenerVistaRecepcion() {
+        if (vistaRecepcion == null) {
+            FXMLLoader loader = cargarFxmlVista("/vistas/vista_recepcion.fxml");
+            vistaRecepcion = loader.getRoot();
+            vistaRecepcionController = loader.getController();
+            vistaRecepcionController.configurar(this);
+            vistaRecepcionController.actualizarTransportadoras(transportadorasCache);
+            vistaRecepcionController.actualizarOperaciones(operacionesCache);
+        }
+        return vistaRecepcion;
+    }
+
+    private VBox obtenerVistaTarifas() {
+        if (vistaTarifas == null) {
+            FXMLLoader loader = cargarFxmlVista("/vistas/vista_tarifas.fxml");
+            vistaTarifas = loader.getRoot();
+            vistaTarifasController = loader.getController();
+            vistaTarifasController.configurar(this);
+            vistaTarifasController.actualizarTransportadoras(transportadorasCache);
+            vistaTarifasController.actualizarTarifas(tarifasCache);
+        }
+        return vistaTarifas;
+    }
+
+    private VBox obtenerVistaUsuarios() {
+        if (vistaUsuarios == null) {
+            FXMLLoader loader = cargarFxmlVista("/vistas/vista_usuarios.fxml");
+            vistaUsuarios = loader.getRoot();
+            vistaUsuariosController = loader.getController();
+            vistaUsuariosController.configurar(this);
+            vistaUsuariosController.actualizarUsuarios(usuariosCache);
+        }
+        return vistaUsuarios;
+    }
+
+    private FXMLLoader cargarFxmlVista(String ruta) {
+        try {
+            FXMLLoader loader = new FXMLLoader(getClass().getResource(ruta));
+            loader.load();
+            return loader;
+        } catch (IOException e) {
+            throw new IllegalStateException("No se pudo cargar la vista " + ruta, e);
+        }
     }
 
     public void iniciarIndicadorCarga() {
@@ -177,7 +260,10 @@ public class PrincipalController {
         };
         task.setOnSucceeded(e -> {
             ResumenDashboard res = task.getValue();
-            vistaDashboardController.actualizarResumenKPI(res);
+            ultimoResumenDashboard = res;
+            if (vistaDashboardController != null) {
+                vistaDashboardController.actualizarResumenKPI(res);
+            }
             lblBadgeEnvios.setText(String.valueOf(res.totalEnvios()));
             finalizarIndicadorCarga(null);
         });
@@ -200,11 +286,21 @@ public class PrincipalController {
             for (Transportadora t : lista) {
                 mapaTransportadoras.put(t.getId(), t);
             }
-            vistaEnviosController.actualizarTransportadoras(lista);
-            vistaRecepcionController.actualizarTransportadoras(lista);
-            vistaPaquetesController.actualizarTransportadoras(lista);
-            vistaTarifasController.actualizarTransportadoras(lista);
-            vistaDashboardController.refrescarTabla();
+            if (vistaEnviosController != null) {
+                vistaEnviosController.actualizarTransportadoras(lista);
+            }
+            if (vistaRecepcionController != null) {
+                vistaRecepcionController.actualizarTransportadoras(lista);
+            }
+            if (vistaPaquetesController != null) {
+                vistaPaquetesController.actualizarTransportadoras(lista);
+            }
+            if (vistaTarifasController != null) {
+                vistaTarifasController.actualizarTransportadoras(lista);
+            }
+            if (vistaDashboardController != null) {
+                vistaDashboardController.actualizarTransportadoras(lista);
+            }
             cargarResumenDashboardAsync();
             finalizarIndicadorCarga(null);
         });
@@ -232,10 +328,18 @@ public class PrincipalController {
             for (Operacion op : lista) {
                 mapaOperaciones.put(op.getId(), op);
             }
-            vistaDashboardController.actualizarOperaciones(lista);
-            vistaEnviosController.actualizarOperaciones(lista);
-            vistaRecepcionController.actualizarOperaciones(lista);
-            vistaPaquetesController.actualizarOperaciones(lista);
+            if (vistaDashboardController != null) {
+                vistaDashboardController.actualizarOperaciones(lista);
+            }
+            if (vistaEnviosController != null) {
+                vistaEnviosController.actualizarOperaciones(lista);
+            }
+            if (vistaRecepcionController != null) {
+                vistaRecepcionController.actualizarOperaciones(lista);
+            }
+            if (vistaPaquetesController != null) {
+                vistaPaquetesController.actualizarOperaciones(lista);
+            }
             cargarResumenDashboardAsync();
             finalizarIndicadorCarga(null);
         });
@@ -252,7 +356,11 @@ public class PrincipalController {
             }
         };
         task.setOnSucceeded(e -> {
-            vistaPaquetesController.actualizarPaquetes(task.getValue());
+            List<Paquete> lista = task.getValue();
+            paquetesCache = lista;
+            if (vistaPaquetesController != null) {
+                vistaPaquetesController.actualizarPaquetes(lista);
+            }
             cargarResumenDashboardAsync();
             finalizarIndicadorCarga(null);
         });
@@ -270,8 +378,13 @@ public class PrincipalController {
         };
         task.setOnSucceeded(e -> {
             List<Tarifa> lista = task.getValue();
-            vistaTarifasController.actualizarTarifas(lista);
-            vistaEnviosController.actualizarTarifas(lista);
+            tarifasCache = lista;
+            if (vistaTarifasController != null) {
+                vistaTarifasController.actualizarTarifas(lista);
+            }
+            if (vistaEnviosController != null) {
+                vistaEnviosController.actualizarTarifas(lista);
+            }
             finalizarIndicadorCarga(null);
         });
         task.setOnFailed(e -> finalizarIndicadorCarga(null));
@@ -290,7 +403,11 @@ public class PrincipalController {
             }
         };
         task.setOnSucceeded(e -> {
-            vistaUsuariosController.actualizarUsuarios(task.getValue());
+            List<Usuario> lista = task.getValue();
+            usuariosCache = lista;
+            if (vistaUsuariosController != null) {
+                vistaUsuariosController.actualizarUsuarios(lista);
+            }
             finalizarIndicadorCarga(null);
         });
         task.setOnFailed(e -> finalizarIndicadorCarga(null));
@@ -366,10 +483,9 @@ public class PrincipalController {
     }
 
     private void cambiarVista(VBox vistaActiva, Button botonActivo) {
-        VBox[] vistas = {vistaDashboard, vistaEnvios, vistaPaquetes, vistaRecepcion, vistaTarifas, vistaUsuarios};
-        for (VBox v : vistas) {
-            UIHelper.mostrarVisible(v, v == vistaActiva);
-        }
+        stackPantallas.getChildren().setAll(vistaActiva);
+        vistaActiva.setVisible(true);
+        vistaActiva.setManaged(true);
 
         Button[] botones = {btnNavPrincipal, btnNavEnvios, btnNavPaquetes, btnNavRecepcion, btnNavTarifas, btnNavUsuarios};
         for (Button b : botones) {
@@ -378,22 +494,22 @@ public class PrincipalController {
         botonActivo.getStyleClass().add("nav-btn-active");
     }
 
-    @FXML public void mostrarVistaPrincipal() { cambiarVista(vistaDashboard, btnNavPrincipal); }
-    @FXML public void mostrarVistaEnvios() { cambiarVista(vistaEnvios, btnNavEnvios); }
-    @FXML public void mostrarVistaPaquetes() { cambiarVista(vistaPaquetes, btnNavPaquetes); }
-    @FXML public void mostrarVistaRecepcion() { cambiarVista(vistaRecepcion, btnNavRecepcion); }
+    @FXML public void mostrarVistaPrincipal() { cambiarVista(obtenerVistaDashboard(), btnNavPrincipal); }
+    @FXML public void mostrarVistaEnvios() { cambiarVista(obtenerVistaEnvios(), btnNavEnvios); }
+    @FXML public void mostrarVistaPaquetes() { cambiarVista(obtenerVistaPaquetes(), btnNavPaquetes); }
+    @FXML public void mostrarVistaRecepcion() { cambiarVista(obtenerVistaRecepcion(), btnNavRecepcion); }
 
     @FXML
     public void mostrarVistaTarifas() {
         if (UIHelper.esAdministradorActual()) {
-            cambiarVista(vistaTarifas, btnNavTarifas);
+            cambiarVista(obtenerVistaTarifas(), btnNavTarifas);
         }
     }
 
     @FXML
     public void mostrarVistaUsuarios() {
         if (UIHelper.esAdministradorActual()) {
-            cambiarVista(vistaUsuarios, btnNavUsuarios);
+            cambiarVista(obtenerVistaUsuarios(), btnNavUsuarios);
         }
     }
 

@@ -72,6 +72,7 @@ public final class UIHelper {
 
     public static void configurarTabla(TableView<?> tabla) {
         if (tabla != null) {
+            tabla.setFixedCellSize(40.0);
             tabla.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
             tabla.setPlaceholder(new Label("No hay registros para mostrar."));
         }
@@ -174,18 +175,35 @@ public final class UIHelper {
     }
 
     public static Optional<DatosEntrega> solicitarDatosEntrega(Operacion op) {
+        if (op.esEnvio()) {
+            boolean confirmado = confirmar(
+                    "Confirmar Entrega de Envío",
+                    "¿Deseas confirmar que el envío " + op.getGuia() + " fue entregado?"
+            );
+            if (!confirmado) {
+                return Optional.empty();
+            }
+            String receptor = (op.getDestinatario() != null && !op.getDestinatario().isBlank())
+                    ? op.getDestinatario().trim() : "Destinatario";
+            String documento = (op.getDocumentoDestinatario() != null && !op.getDocumentoDestinatario().isBlank())
+                    ? op.getDocumentoDestinatario().trim() : "Confirmado";
+            return Optional.of(new DatosEntrega(receptor, documento, null));
+        }
+
         Dialog<DatosEntrega> dialog = new Dialog<>();
         dialog.setTitle("Confirmar Entrega de Paquete");
-        dialog.setHeaderText("Guía " + op.getGuia() + " — Destinatario: " + op.getDestinatario());
+        String rem = op.getRemitente() != null ? op.getRemitente() : "-";
+        String dest = op.getDestinatario() != null ? op.getDestinatario() : "-";
+        dialog.setHeaderText("Guía " + op.getGuia() + " | Remitente: " + rem + " | Destinatario: " + dest);
         aplicarTemaDialogo(dialog.getDialogPane());
 
         ButtonType btnConfirmar = new ButtonType("Confirmar Entrega", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(btnConfirmar, ButtonType.CANCEL);
 
-        TextField txtReceptor = new TextField(op.getDestinatario() != null ? op.getDestinatario() : "");
-        txtReceptor.setPromptText("Nombre completo de quien recibe");
+        TextField txtReceptor = new TextField();
+        txtReceptor.setPromptText("Nombre completo de quien reclama");
         TextField txtDocumento = new TextField();
-        txtDocumento.setPromptText("Cédula o documento de identidad");
+        txtDocumento.setPromptText("Cédula de quien reclama (6 a 10 dígitos)");
         Label lblError = new Label();
         lblError.getStyleClass().add("texto-error");
         mostrarVisible(lblError, false);
@@ -194,13 +212,13 @@ public final class UIHelper {
         grid.setHgap(12);
         grid.setVgap(10);
         grid.setPadding(new Insets(16));
-        grid.add(new Label("Nombre de quien recibe:"), 0, 0);
+        grid.add(new Label("Nombre de quien reclama:"), 0, 0);
         grid.add(txtReceptor, 1, 0);
-        grid.add(new Label("Documento de identidad:"), 0, 1);
+        grid.add(new Label("Cédula de quien reclama:"), 0, 1);
         grid.add(txtDocumento, 1, 1);
         grid.add(lblError, 0, 2, 2, 1);
-        txtReceptor.setPrefWidth(260);
-        txtDocumento.setPrefWidth(260);
+        txtReceptor.setPrefWidth(270);
+        txtDocumento.setPrefWidth(270);
 
         dialog.getDialogPane().setContent(grid);
 
@@ -210,20 +228,16 @@ public final class UIHelper {
         Button okButton = (Button) dialog.getDialogPane().lookupButton(btnConfirmar);
         okButton.addEventFilter(javafx.event.ActionEvent.ACTION, event -> {
             notaVerificacionHolder[0] = null;
-            String rec = txtReceptor.getText() != null ? txtReceptor.getText().trim() : "";
+            String rec;
+            try {
+                rec = PaqueteService.validarNombrePersonaObligatorio(txtReceptor.getText(), "nombre de quien reclama");
+            } catch (IllegalArgumentException ex) {
+                lblError.setText(ex.getMessage());
+                mostrarVisible(lblError, true);
+                event.consume();
+                return;
+            }
             String doc = txtDocumento.getText() != null ? txtDocumento.getText().trim() : "";
-            if (rec.isEmpty()) {
-                lblError.setText("El nombre de quien recibe es obligatorio.");
-                mostrarVisible(lblError, true);
-                event.consume();
-                return;
-            }
-            if (rec.length() > PaqueteService.MAX_NOMBRE_PERSONA) {
-                lblError.setText("El nombre de quien recibe no puede superar los 100 caracteres.");
-                mostrarVisible(lblError, true);
-                event.consume();
-                return;
-            }
             String docNorm;
             try {
                 docNorm = PaqueteService.validarCedulaObligatoria(doc);
@@ -235,11 +249,11 @@ public final class UIHelper {
             }
             docNormalizadoHolder[0] = docNorm;
 
-            if (op.esRecepcion() && op.getDocumentoDestinatario() != null && !op.getDocumentoDestinatario().isBlank()) {
+            if (op.getDocumentoDestinatario() != null && !op.getDocumentoDestinatario().isBlank()) {
                 if (!PaqueteService.cedulasCoinciden(op.getDocumentoDestinatario(), docNorm)) {
                     boolean continuar = confirmar(
                             "Verificación de cédula",
-                            "La cédula no coincide con la del destinatario registrado.\n\n"
+                            "La cédula ingresada no coincide con la del destinatario registrado.\n\n"
                                     + "Cédula registrada: " + op.getDocumentoDestinatario() + "\n"
                                     + "Cédula ingresada: " + docNorm + "\n\n"
                                     + "¿Desea continuar con la entrega y dejar constancia en observaciones?"
@@ -249,7 +263,7 @@ public final class UIHelper {
                         return;
                     }
                     notaVerificacionHolder[0] = "Entrega verificada con cédula diferente (registrada: "
-                            + op.getDocumentoDestinatario() + ", recibió: " + docNorm + ")";
+                            + op.getDocumentoDestinatario() + ", reclamó: " + docNorm + ")";
                 }
             }
         });

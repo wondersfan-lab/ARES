@@ -20,8 +20,8 @@
             <TextField fx:id="txtEditProducto" promptText="Nombre del producto" HBox.hgrow="ALWAYS" />
             <TextField fx:id="txtEditCantidad" promptText="Cant." text="1" prefWidth="72.0" />
             <TextField fx:id="txtEditDescripcion" promptText="Descripción (opcional)" HBox.hgrow="ALWAYS" />
-            <Button fx:id="btnGuardarEdicionPaquete" text="Guardar cambios" styleClass="btn-primary" minWidth="USE_PREF_SIZE" onAction="#guardarEdicionPaquete" />
-            <Button text="Cancelar" styleClass="btn-secondary" minWidth="USE_PREF_SIZE" onAction="#cancelarEdicionPaquete" />
+            <Button fx:id="btnGuardarEdicionPaquete" text="Guardar cambios" styleClass="btn-primary" minWidth="-Infinity" onAction="#guardarEdicionPaquete" />
+            <Button text="Cancelar" styleClass="btn-secondary" minWidth="-Infinity" onAction="#cancelarEdicionPaquete" />
         </HBox>
     </VBox>
 
@@ -33,9 +33,9 @@
                         <ComboBox fx:id="cmbFiltroTransEnvios" prefWidth="150.0" />
                         <TextField fx:id="txtFiltroGuiaEnvios" promptText="Guía (con o sin prefijo)" prefWidth="170.0" minWidth="130.0" />
                         <TextField fx:id="txtFiltroPersonaEnvios" promptText="Buscar por nombre completo o cédula" prefWidth="230.0" minWidth="160.0" />
-                        <Button text="Limpiar" styleClass="btn-secondary" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#limpiarFiltrosEnvios" />
-                        <Button fx:id="btnEditarPaqEnvio" text="Cargar para Editar" styleClass="btn-info" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#cargarPaqueteEnvioSeleccionado" />
-                        <Button fx:id="btnEliminarPaqEnvio" text="Eliminar Seleccionado" styleClass="btn-danger-outline" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#eliminarPaqueteEnvioSeleccionado" />
+                        <Button text="Limpiar" styleClass="btn-secondary" minWidth="-Infinity" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#limpiarFiltrosEnvios" />
+                        <Button fx:id="btnEditarPaqEnvio" text="Cargar para Editar" styleClass="btn-info" minWidth="-Infinity" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#cargarPaqueteEnvioSeleccionado" />
+                        <Button fx:id="btnEliminarPaqEnvio" text="Eliminar Seleccionado" styleClass="btn-danger-outline" minWidth="-Infinity" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#eliminarPaqueteEnvioSeleccionado" />
                     </FlowPane>
 
                     <TableView fx:id="tblPaquetesEnvios" VBox.vgrow="ALWAYS">
@@ -58,9 +58,9 @@
                         <ComboBox fx:id="cmbFiltroTransRecepcion" prefWidth="150.0" />
                         <TextField fx:id="txtFiltroGuiaRecepcion" promptText="Guía (con o sin prefijo)" prefWidth="170.0" minWidth="130.0" />
                         <TextField fx:id="txtFiltroPersonaRecepcion" promptText="Buscar por nombre completo o cédula" prefWidth="230.0" minWidth="160.0" />
-                        <Button text="Limpiar" styleClass="btn-secondary" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#limpiarFiltrosRecepcion" />
-                        <Button fx:id="btnEditarPaqRec" text="Cargar para Editar" styleClass="btn-info" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#cargarPaqueteRecepcionSeleccionado" />
-                        <Button fx:id="btnEliminarPaqRec" text="Eliminar Seleccionado" styleClass="btn-danger-outline" minWidth="USE_PREF_SIZE" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#eliminarPaqueteRecepcionSeleccionado" />
+                        <Button text="Limpiar" styleClass="btn-secondary" minWidth="-Infinity" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#limpiarFiltrosRecepcion" />
+                        <Button fx:id="btnEditarPaqRec" text="Cargar para Editar" styleClass="btn-info" minWidth="-Infinity" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#cargarPaqueteRecepcionSeleccionado" />
+                        <Button fx:id="btnEliminarPaqRec" text="Eliminar Seleccionado" styleClass="btn-danger-outline" minWidth="-Infinity" style="-fx-padding: 6 10; -fx-font-size: 11.5px;" onAction="#eliminarPaqueteRecepcionSeleccionado" />
                     </FlowPane>
 
                     <TableView fx:id="tblPaquetesRecepcion" VBox.vgrow="ALWAYS">

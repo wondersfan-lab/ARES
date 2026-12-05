@@ -7,8 +7,11 @@ public final class GuiaService {
 
     public static final int MIN_PREFIJO = 2;
     public static final int MAX_PREFIJO = 5;
-    public static final int MIN_NUMERO = 4;
-    public static final int MAX_NUMERO = 30;
+    public static final int LONGITUD_ENVIA = 8;
+    public static final int LONGITUD_COORDINADORA = 9;
+    public static final int LONGITUD_MERCADO_LIBRE = 10;
+    public static final int MIN_NUMERO_GENERICO = 8;
+    public static final int MAX_NUMERO_GENERICO = 12;
     public static final int MAX_GUIA_TOTAL = 50;
 
     private GuiaService() {}
@@ -31,6 +34,34 @@ public final class GuiaService {
             throw new IllegalArgumentException("El prefijo de guía debe tener entre 2 y 5 letras mayúsculas (A-Z), sin números ni símbolos.");
         }
         return normalizado;
+    }
+
+    public static int longitudEsperadaPorPrefijo(String prefijo) {
+        String pref = normalizarPrefijo(prefijo);
+        if ("ENV".equals(pref)) {
+            return LONGITUD_ENVIA;
+        }
+        if ("CRD".equals(pref)) {
+            return LONGITUD_COORDINADORA;
+        }
+        if ("ML".equals(pref)) {
+            return LONGITUD_MERCADO_LIBRE;
+        }
+        return -1;
+    }
+
+    public static String promptNumeroPorPrefijo(String prefijo) {
+        int longitud = longitudEsperadaPorPrefijo(prefijo);
+        if (longitud == LONGITUD_ENVIA) {
+            return "8 dígitos numéricos (ej. 10452001)";
+        }
+        if (longitud == LONGITUD_COORDINADORA) {
+            return "9 dígitos numéricos (ej. 884120001)";
+        }
+        if (longitud == LONGITUD_MERCADO_LIBRE) {
+            return "10 dígitos numéricos (ej. 4589120001)";
+        }
+        return "Entre 8 y 12 dígitos numéricos";
     }
 
     public static String derivarPrefijoPorDefecto(String nombreTransportadora) {
@@ -86,15 +117,25 @@ public final class GuiaService {
         if (numero.isEmpty()) {
             throw new IllegalArgumentException("El número de guía del paquete es obligatorio.");
         }
-        if (!numero.matches("^[A-Z0-9]+$")) {
-            throw new IllegalArgumentException("El número de guía solo puede contener letras y números (sin espacios ni símbolos).");
+        if (!numero.matches("^[0-9]+$")) {
+            throw new IllegalArgumentException("El número de guía solo puede contener dígitos numéricos (0-9), sin letras ni símbolos.");
         }
-        if (numero.length() < MIN_NUMERO) {
-            throw new IllegalArgumentException("El número de guía debe tener al menos " + MIN_NUMERO + " caracteres.");
+
+        int longitudExacta = longitudEsperadaPorPrefijo(pref);
+        if (longitudExacta > 0) {
+            if (numero.length() != longitudExacta) {
+                throw new IllegalArgumentException(
+                        "Para " + pref + " el número de guía debe tener exactamente " + longitudExacta
+                                + " dígitos (ingresaste " + numero.length() + ").");
+            }
+        } else {
+            if (numero.length() < MIN_NUMERO_GENERICO || numero.length() > MAX_NUMERO_GENERICO) {
+                throw new IllegalArgumentException(
+                        "El número de guía debe tener entre " + MIN_NUMERO_GENERICO
+                                + " y " + MAX_NUMERO_GENERICO + " dígitos.");
+            }
         }
-        if (numero.length() > MAX_NUMERO) {
-            throw new IllegalArgumentException("El número de guía no puede superar los " + MAX_NUMERO + " caracteres.");
-        }
+
         String guiaCompleta = pref + "-" + numero;
         if (guiaCompleta.length() > MAX_GUIA_TOTAL) {
             throw new IllegalArgumentException("La guía completa no puede superar los " + MAX_GUIA_TOTAL + " caracteres.");

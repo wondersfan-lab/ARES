@@ -409,16 +409,17 @@ public class PaquetesController {
         }
 
         String nombreProducto;
+        String desc;
         int cantidad;
         try {
             nombreProducto = PaqueteService.normalizarNombreProducto(txtEditProducto.getText(), tipoTabEditando);
+            desc = PaqueteService.validarDescripcionPaquete(txtEditDescripcion.getText(), tipoTabEditando);
             cantidad = PaqueteService.validarCantidad(txtEditCantidad.getText());
         } catch (IllegalArgumentException ex) {
             mostrarError(ex.getMessage());
             return;
         }
 
-        String desc = txtEditDescripcion.getText() != null ? txtEditDescripcion.getText().trim() : "";
         Paquete paqueteOriginal = filaEditando.paquete();
         Integer idPaqueteActual = paqueteOriginal != null ? paqueteOriginal.getId() : null;
         int idOperacionOriginal = filaEditando.operacion().getId();
@@ -431,6 +432,7 @@ public class PaquetesController {
             return;
         }
 
+        String descFinal = desc;
         btnGuardarEdicionPaquete.setDisable(true);
         principal.ejecutarEscrituraAsync(() -> {
             List<Paquete> enDestino = paqueteDAO.listarPorOperacion(idOperacionDestino);
@@ -441,13 +443,13 @@ public class PaquetesController {
                 nuevo.setIdOperacion(idOperacionDestino);
                 nuevo.setNombreProducto(nombreProducto);
                 nuevo.setCantidad(cantidad);
-                nuevo.setDescripcion(desc.isEmpty() ? null : desc);
+                nuevo.setDescripcion(descFinal);
                 paqueteDAO.insertar(nuevo);
             } else {
                 paqueteOriginal.setIdOperacion(idOperacionDestino);
                 paqueteOriginal.setNombreProducto(nombreProducto);
                 paqueteOriginal.setCantidad(cantidad);
-                paqueteOriginal.setDescripcion(desc.isEmpty() ? null : desc);
+                paqueteOriginal.setDescripcion(descFinal);
                 paqueteDAO.actualizar(paqueteOriginal);
             }
         }, () -> {

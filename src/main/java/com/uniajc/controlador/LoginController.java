@@ -42,9 +42,7 @@ public class LoginController {
             });
         }
 
-        Thread warmUpThread = new Thread(ConexionPostgresDatabase::warmUp, "ares-neon-warmup");
-        warmUpThread.setDaemon(true);
-        warmUpThread.start();
+        ConexionPostgresDatabase.warmUpAsync();
     }
 
     @FXML
